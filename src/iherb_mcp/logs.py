@@ -19,6 +19,8 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 
+from .build_identity import log_context
+
 log = logging.getLogger("iherb.tools")
 
 
@@ -29,6 +31,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "component": record.name,
             "msg": record.getMessage(),
+            **log_context(),
         }
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)

@@ -150,8 +150,8 @@ class ShowItem(BaseModel):
 
 
 def _resolve_service(accounts: Accounts) -> IherbService:
-    header_name = accounts.settings.trusted_person_header
-    if not header_name:
+    settings = accounts.settings
+    if not settings.people_mode:
         return accounts.default
     try:
         request = get_http_request()
@@ -159,6 +159,17 @@ def _resolve_service(accounts: Accounts) -> IherbService:
         request = None
     if request is None:
         raise IherbError("not_connected", log_detail="people mode requires HTTP request with trusted header")
+    if settings.subject_mode:
+        issuer = (request.headers.get(settings.trusted_issuer_header or "") or "").strip().rstrip("/")
+        subject = (request.headers.get(settings.trusted_subject_header or "") or "").strip()
+        if not issuer or not subject:
+            raise IherbError("not_connected", log_detail="missing trusted issuer/subject headers")
+        if settings.trusted_issuers and issuer not in settings.trusted_issuers:
+            raise IherbError("not_connected", log_detail="untrusted issuer header")
+        from .connections import subject_person_id
+
+        return accounts.for_person(subject_person_id(issuer, subject))
+    header_name = settings.trusted_person_header or ""
     person = (request.headers.get(header_name) or "").strip()
     if not person:
         raise IherbError("not_connected", log_detail=f"missing {header_name} header")

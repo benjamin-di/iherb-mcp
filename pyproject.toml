@@ -88,3 +88,6 @@ ignore = ["SIM105"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["iherb_mcp", "iherb_login"]
+
+[tool.hatch.build.hooks.custom]
+stamps = { iherb-mcp = "src/iherb_mcp/build_identity.json" }

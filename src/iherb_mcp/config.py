@@ -82,6 +82,17 @@ class Settings:
     login_token: str | None = field(default=None, repr=False)
     public_url: str | None = None
     trusted_person_header: str | None = None
+    trusted_issuer_header: str | None = None
+    trusted_subject_header: str | None = None
+    trusted_issuers: tuple[str, ...] = ()
+
+    @property
+    def subject_mode(self) -> bool:
+        return self.trusted_issuer_header is not None and self.trusted_subject_header is not None
+
+    @property
+    def people_mode(self) -> bool:
+        return self.trusted_person_header is not None or self.subject_mode
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Z]{2}", self.country):
@@ -92,11 +103,24 @@ class Settings:
             raise ConfigError("IHERB_LANGUAGE must look like en-US, zh-HK, de-DE")
         if self.login_url and (not self.login_token or len(self.login_token) < 32 or not self.session_key):
             raise ConfigError("IHERB_LOGIN_URL needs IHERB_LOGIN_TOKEN (32+ characters) and IHERB_SESSION_KEY")
-        if self.trusted_person_header is not None:
-            if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,63}", self.trusted_person_header):
-                raise ConfigError("IHERB_TRUSTED_PERSON_HEADER must be a valid HTTP header name")
-            if self.session_key is None:
-                raise ConfigError("People mode (IHERB_TRUSTED_PERSON_HEADER) requires IHERB_SESSION_KEY")
+        if (self.trusted_issuer_header is None) != (self.trusted_subject_header is None):
+            raise ConfigError("IHERB_TRUSTED_ISSUER_HEADER and IHERB_TRUSTED_SUBJECT_HEADER go together")
+        if self.trusted_person_header is not None and self.subject_mode:
+            raise ConfigError(
+                "Choose either IHERB_TRUSTED_PERSON_HEADER or "
+                "IHERB_TRUSTED_ISSUER_HEADER/IHERB_TRUSTED_SUBJECT_HEADER, not both"
+            )
+        for name, value in (
+            ("IHERB_TRUSTED_PERSON_HEADER", self.trusted_person_header),
+            ("IHERB_TRUSTED_ISSUER_HEADER", self.trusted_issuer_header),
+            ("IHERB_TRUSTED_SUBJECT_HEADER", self.trusted_subject_header),
+        ):
+            if value is not None and not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,63}", value):
+                raise ConfigError(f"{name} must be a valid HTTP header name")
+        if self.subject_mode and self.trusted_issuer_header == self.trusted_subject_header:
+            raise ConfigError("IHERB_TRUSTED_ISSUER_HEADER and IHERB_TRUSTED_SUBJECT_HEADER must differ")
+        if self.people_mode and self.session_key is None:
+            raise ConfigError("People mode requires IHERB_SESSION_KEY")
 
     @property
     def host(self) -> str:
@@ -140,7 +164,17 @@ class Settings:
             login_token=(env.get("IHERB_LOGIN_TOKEN") or "").strip() or None,
             public_url=public_url,
             trusted_person_header=header,
+            trusted_issuer_header=(env.get("IHERB_TRUSTED_ISSUER_HEADER") or "").strip().lower() or None,
+            trusted_subject_header=(env.get("IHERB_TRUSTED_SUBJECT_HEADER") or "").strip().lower() or None,
+            trusted_issuers=_issuers(env),
         )
+
+
+def _issuers(env: Mapping[str, str]) -> tuple[str, ...]:
+    raw = (env.get("IHERB_TRUSTED_ISSUERS") or "").strip()
+    if not raw:
+        return ()
+    return tuple(part.strip().rstrip("/") for part in raw.split(",") if part.strip())
 
 
 def _internal_url(env: Mapping[str, str], name: str = "IHERB_LOGIN_URL") -> str | None:

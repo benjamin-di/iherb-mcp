@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  images:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REG: ghcr.io/${{ github.repository_owner }}
+      SERVER_IMAGE: iherb-mcp
+      LOGIN_IMAGE: iherb-mcp-login
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Log in to GHCR
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Compute version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref_type }}" = tag ]; then
+            V="${GITHUB_REF_NAME#v}"
+            grep -qx "version = \"$V\"" pyproject.toml || { echo "tag $GITHUB_REF_NAME != pyproject version" >&2; exit 1; }
+            TAGS_SERVER="$REG/$SERVER_IMAGE:sha-$(git rev-parse --short=12 HEAD),$REG/$SERVER_IMAGE:$V,$REG/$SERVER_IMAGE:latest"
+            TAGS_LOGIN="$REG/$LOGIN_IMAGE:sha-$(git rev-parse --short=12 HEAD),$REG/$LOGIN_IMAGE:$V,$REG/$LOGIN_IMAGE:latest"
+          else
+            V="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+            TAGS_SERVER="$REG/$SERVER_IMAGE:sha-$(git rev-parse --short=12 HEAD)"
+            TAGS_LOGIN="$REG/$LOGIN_IMAGE:sha-$(git rev-parse --short=12 HEAD)"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tags_server=$TAGS_SERVER" >> "$GITHUB_OUTPUT"
+          echo "tags_login=$TAGS_LOGIN" >> "$GITHUB_OUTPUT"
+      - name: Build & push server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.v.outputs.tags_server }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.v.outputs.build_date }}
+            SOURCE_URL=${{ env.SOURCE_URL }}
+      - name: Build & push login browser image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.login
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.v.outputs.tags_login }}
+          build-args: |
+            VERSION=${{ steps.v.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.v.outputs.build_date }}
+            SOURCE_URL=${{ env.SOURCE_URL }}
+
+  github-release:
+    needs: images
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" --generate-notes

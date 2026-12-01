@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -19,12 +20,16 @@ from signin_window.hosts import top_level
 log = logging.getLogger(__name__)
 
 ORIGIN = "https://www.iherb.com"
+LOGIN_URL = "https://checkout9.iherb.com/account/login/?referrerRedirect=true"
 DOCUMENT_HOSTS = ("iherb.com",)
 LAYOUTS: dict[str, dict[str, Any]] = {
     "desktop": {"size": (1280, 860), "user_agent": None},
     "phone": {"size": (500, 900), "user_agent": None},
 }
 WATCH_EVERY = 1.5
+SIGNED_OUT_MARKER = "iherb-header-signed-out"
+SIGNED_IN_MARKERS = ("iherb-header-signed-in", "icon-header_signed-in", 'data-ga-navigation-path="/myaccount"')
+_USER_ID_RE = re.compile(r'["\'](?:userId|customerId|ihrUserId)["\']\s*:\s*["\']?([A-Za-z0-9_-]{4,64})["\']?')
 
 
 class WindowClosed(Exception):
@@ -37,6 +42,13 @@ def allowed_document(url: str) -> bool:
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in DOCUMENT_HOSTS)
+
+
+def html_proves_signed_in(html: str) -> bool:
+    """True only when a freshly fetched iHerb page shows signed-in state without the signed-out header."""
+    if not html or "just a moment" in html.lower() or SIGNED_OUT_MARKER in html:
+        return False
+    return any(marker in html for marker in SIGNED_IN_MARKERS) or bool(_USER_ID_RE.search(html))
 
 
 def session_cookies(cookies: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -71,7 +83,7 @@ async def sign_in(
     on_saving: Callable[[], None] | None = None,
     locked: bool = False,
 ) -> dict[str, Any]:
-    """Open iHerb in a browser window and save cookies once the person has navigated past any sign-in/check.
+    """Open iHerb's login page in a browser window and save cookies once a fresh home-page read proves sign-in.
 
     ``locked=True`` (used by the hosted login service) applies ``signin_window.browser.LAUNCH_ARGS`` and
     ``harden(ctx)`` (kiosk mode, no address bar, Ctrl+T/Ctrl+N closed).
@@ -79,6 +91,7 @@ async def sign_in(
     from patchright.async_api import async_playwright
 
     width, height = LAYOUTS[layout]["size"]
+    home_url = base_url.rstrip("/") + "/"
     async with async_playwright() as p:
         ctx = await p.chromium.launch_persistent_context(
             profile,
@@ -111,23 +124,39 @@ async def sign_in(
 
             await ctx.route("**/*", guard)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-            await page.goto(base_url, wait_until="domcontentloaded", timeout=60_000)
+            await page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60_000)
 
             while True:
                 open_pages = [pg for pg in ctx.pages if not pg.is_closed()]
                 if not open_pages:
                     raise WindowClosed()
+                current_url = open_pages[0].url
+                current_host = urlsplit(current_url).hostname or ""
                 if on_page is not None:
-                    on_page(urlsplit(open_pages[0].url).hostname or "")
-                cookies = session_cookies(await ctx.cookies())
-                names = {c["name"] for c in cookies}
-                if "ih-preference" in names and ("iher-pref1" in names or "cf_clearance" in names):
-                    title = await open_pages[0].title()
-                    if "just a moment" not in title.lower():
+                    on_page(current_host)
+                # Only probe signed-in state once the browser leaves the login form.
+                if "/account/login" not in current_url and current_host.endswith("iherb.com"):
+                    result = await _prove(ctx, home_url)
+                    if result is not None:
                         if on_saving is not None:
                             on_saving()
-                        ua = await open_pages[0].evaluate("() => navigator.userAgent")
-                        return {"user_agent": ua, "cookies": cookies}
+                        return result
                 await asyncio.sleep(WATCH_EVERY)
         finally:
             await ctx.close()
+
+
+async def _prove(ctx: Any, home_url: str) -> dict[str, Any] | None:
+    """Verify sign-in on a fresh GET of iHerb's home page using the browser context's own cookies."""
+    try:
+        resp = await ctx.request.get(home_url)
+        html = await resp.text()
+    except Exception:
+        return None
+    if not html_proves_signed_in(html):
+        return None
+    cookies = session_cookies(await ctx.cookies())
+    if not cookies:
+        return None
+    ua = await ctx.pages[0].evaluate("() => navigator.userAgent") if ctx.pages else ""
+    return {"user_agent": ua, "cookies": cookies}

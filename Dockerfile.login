@@ -64,16 +64,18 @@ RUN --mount=type=cache,target=/root/.cache/uv \
  && install -d -o 1000 -g 1000 -m 0700 /home/login
 
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE hatch_build.py ./
 COPY src ./src
+COPY scripts/embed-build-identity.py scripts/
+ARG VERSION=0.1.0
+ARG VCS_REF=0000000000000000000000000000000000000000
+RUN python scripts/embed-build-identity.py "$VERSION" "$VCS_REF"
 RUN --mount=type=cache,target=/root/.cache/uv \
     UV_CACHE_DIR=/root/.cache/uv uv pip install --system --compile-bytecode --no-deps . && rm -rf /app/src
 
 RUN python -c "from pathlib import Path; import patchright; p = Path(patchright.__file__).parent / 'driver' / 'node'; p.unlink(); p.symlink_to('/usr/local/bin/browser-node')" \
  && python -m patchright --version
 
-ARG VERSION=0.1.0
-ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 ARG SOURCE_URL=https://github.com/benjamin-di/iherb-mcp
 LABEL org.opencontainers.image.title="iherb-mcp-login" \
