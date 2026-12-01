@@ -1,0 +1,87 @@
+"""ASGI tests for the hosted Connections UI and BrowserRoutes middleware."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+from signin_window.oidc import BrowserAuth, OIDCConfig
+from starlette.responses import PlainTextResponse
+from starlette.testclient import TestClient
+
+from iherb_mcp.config import Settings
+from iherb_mcp.connections import BrowserRoutes, Connections
+from iherb_mcp.service import Accounts
+
+
+def _make_connections(tmp_path: Path) -> tuple[Connections, BrowserAuth]:
+    settings = Settings(
+        state_dir=tmp_path / "state",
+        trusted_person_header="x-fleet-person",
+        session_key=os.urandom(32),
+        public_url="https://iherb.connect.dickgiesser.net",
+        login_url="http://iherb-mcp-login:8080",
+        login_token="t" * 32,
+    )
+    auth = BrowserAuth(
+        OIDCConfig(
+            "https://id.example.test",
+            "iherb-connections",
+            settings.public_url,
+            settings.state_dir / "browser-sessions",
+            cookie_name="__Host-iherb-connections",
+            required_group="mcp-iherb",
+            claim_names=("person_id",),
+        ),
+        home="/",
+    )
+    accounts = Accounts(settings)
+    conn = Connections(accounts, auth=auth, claim="person_id")
+    return conn, auth
+
+
+def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> None:
+    conn, auth = _make_connections(tmp_path)
+
+    async def fallback(scope, receive, send):
+        resp = PlainTextResponse("mcp-backend")
+        await resp(scope, receive, send)
+
+    app = BrowserRoutes(fallback, connections=conn)
+    client = TestClient(app, base_url="https://iherb.connect.dickgiesser.net", follow_redirects=False)
+
+    # Unauthenticated GET / redirects to /connections/login (not 404 or 500)
+    r_root = client.get("/")
+    assert r_root.status_code == 303
+    assert r_root.headers["location"] == "/connections/login"
+
+    # /connections and /connections/ redirect to /
+    assert client.get("/connections").status_code == 308
+    assert client.get("/connections/").headers["location"] == "/"
+
+    # Non-browser path passes through to MCP backend
+    assert client.get("/mcp").text == "mcp-backend"
+
+    # Signed-in GET / renders Connections UI with Connect button and creates people/ 0700
+    auth.identity = lambda _req: {
+        "subject": "sub-1",
+        "issuer": "https://id.example.test",
+        "claims": {"person_id": "ben"},
+    }
+    r_signed_in = client.get("/")
+    assert r_signed_in.status_code == 200
+    assert "Connect iHerb" in r_signed_in.text
+    assert (os.stat(tmp_path / "state" / "people").st_mode & 0o777) == 0o700
+
+    # POST /connections/start refuses cross-origin and succeeds with matching Origin
+    assert client.post("/connections/start", headers={"Origin": "https://evil.example"}).status_code == 403
+    conn.relay.create = lambda context: SimpleNamespace(url="/connect/test-link")
+    r_start = client.post("/connections/start", headers={"Origin": "https://iherb.connect.dickgiesser.net"})
+    assert r_start.status_code == 303
+    assert r_start.headers["location"] == "/connect/test-link"
+
+    # POST /connections/disconnect sets barrier and redirects to /
+    r_disc = client.post("/connections/disconnect", headers={"Origin": "https://iherb.connect.dickgiesser.net"})
+    assert r_disc.status_code == 303
+    assert r_disc.headers["location"] == "/"

@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.1] - 2026-12-01
+
+### Fixed
+
+- Fix hosted Connections UI (`BrowserAuth.identity()`, `origin_ok()`, `refused()`, and `suite()` calls) to match
+  `signin-window>=0.17.1`, serve the Connections home page at `/` (redirecting `/connections` and `/connections/` to `/`),
+  and create `<state_dir>/people` with mode `0700`.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

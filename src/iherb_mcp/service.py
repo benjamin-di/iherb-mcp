@@ -304,7 +304,13 @@ class Accounts:
             person_dir = self.settings.state_dir
             budget = self.settings.daily_budget
         else:
-            person_dir = self.settings.state_dir / "people" / person_id
+            people_root = self.settings.state_dir / "people"
+            people_root.mkdir(parents=True, exist_ok=True)
+            try:
+                people_root.chmod(0o700)
+            except OSError:
+                pass
+            person_dir = people_root / person_id
             budget = self.settings.account_daily_budget
         session_file = person_dir / ("session.bin" if self.settings.session_key else "session.json")
         state = StateStore(person_dir, budget=budget)

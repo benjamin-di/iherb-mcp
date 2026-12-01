@@ -55,13 +55,13 @@ def test_http_bearer_and_subject_mode_routing_and_browser_routes(tmp_path: Path)
     class FakeAuth:
         config = SimpleNamespace(issuer="https://id.example.test", public_url=settings.public_url)
 
-        def current(self, _req: Any) -> Any:
+        def identity(self, _req: Any) -> Any:
             return None
 
-        def check_csrf(self, _req: Any, _tok: str) -> bool:
+        def origin_ok(self, _req: Any) -> bool:
             return False
 
-        def routes(self, _prefix: str) -> list[Any]:
+        def routes(self, _prefix: str = "/connections") -> list[Any]:
             return []
 
     class FakeClient:
@@ -78,10 +78,13 @@ def test_http_bearer_and_subject_mode_routing_and_browser_routes(tmp_path: Path)
         # /mcp requires bearer
         assert http.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 401
 
-        # /connections/ bypasses MCP bearer and redirects unauthenticated browser to OIDC login
+        # / bypasses MCP bearer and redirects unauthenticated browser to OIDC login; /connections/ -> /
+        r_root = http.get("/", follow_redirects=False)
+        assert r_root.status_code == 303
+        assert r_root.headers["location"] == "/connections/login"
         r_conn = http.get("/connections/", follow_redirects=False)
-        assert r_conn.status_code == 303
-        assert r_conn.headers["location"] == "/connections/login"
+        assert r_conn.status_code == 308
+        assert r_conn.headers["location"] == "/"
 
         # Missing subject headers fail closed with not_connected
         r_missing = _mcp_call(http, "iherb_status", {"check": False})

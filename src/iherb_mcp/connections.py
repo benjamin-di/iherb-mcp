@@ -7,13 +7,12 @@ and disconnect their saved iHerb session with a durable barrier persisted beside
 from __future__ import annotations
 
 import hashlib
-import html
 import json
 import os
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from signin_window.client import LoginClient
 from signin_window.connections import PageIdentity, badge
@@ -101,7 +100,7 @@ def configured_auth(settings: Settings, env: dict[str, str] | None = None) -> tu
                 claim_names=() if claim is None else (claim,),
             ),
             identity=page_identity(),
-            home="/connections/",
+            home="/",
         )
         return auth, claim
     except (ValueError, KeyError, OSError):
@@ -141,22 +140,26 @@ class Connections:
             on_signed_in=self.on_signed_in,
         )
 
-    def _person_id(self, user: Any) -> str:
+    def _person_id(self, identity: dict[str, Any]) -> str:
         if self.settings.subject_mode:
-            return subject_person_id(self.auth.config.issuer, str(user.subject))
-        claim_val = (user.claims or {}).get(self.claim or "person_id")
+            sub = identity.get("subject") or identity.get("sub")
+            if not sub:
+                raise ConfigError("OIDC session missing subject")
+            return subject_person_id(self.auth.config.issuer, str(sub))
+        claims = identity.get("claims") if isinstance(identity.get("claims"), dict) else {}
+        claim_val = claims.get(self.claim or "person_id")
         if not claim_val:
             raise ConfigError("OIDC session missing person_id claim")
         return str(claim_val)
 
     def authorize(self, connection: Any, link: Any, _action: str) -> Any:
-        user = self.auth.current(connection)
-        if user is None:
+        identity = self.auth.identity(connection)
+        if identity is None:
             return None
         owner = getattr(getattr(link, "context", None), "owner", "")
-        if not owner or owner != self._person_id(user):
+        if not owner or owner != self._person_id(identity):
             return None
-        return user
+        return identity
 
     def on_signed_in(self, link: Any, session_payload: dict[str, Any]) -> str:
         ctx = getattr(link, "context", None)
@@ -174,56 +177,64 @@ class Connections:
 
     def build_app(self) -> Starlette:
         routes: list[Any] = [
-            Route("/connections/", self._index, methods=["GET"]),
+            Route("/", self._index, methods=["GET", "HEAD"]),
+            Route("/connections", self._redirect_home, methods=["GET", "HEAD"]),
+            Route("/connections/", self._redirect_home, methods=["GET", "HEAD"]),
             Route("/connections/start", self._start, methods=["POST"]),
             Route("/connections/disconnect", self._disconnect, methods=["POST"]),
-            *self.auth.routes("/connections"),
+            *self.auth.routes(),
             *self.relay.routes("/connect"),
         ]
         return Starlette(routes=routes)
 
+    async def _redirect_home(self, _request: Request) -> Response:
+        return RedirectResponse(url=self.prefix + "/", status_code=308, headers={"Cache-Control": "no-store"})
+
     async def _index(self, request: Request) -> Response:
-        user = self.auth.current(request)
-        if user is None:
-            return RedirectResponse(url="/connections/login", status_code=303)
-        person = self._person_id(user)
+        identity = self.auth.identity(request)
+        if identity is None:
+            return RedirectResponse(url=self.path + "login", status_code=303, headers={"Cache-Control": "no-store"})
+        person = self._person_id(identity)
         svc = self.accounts.for_person(person)
         ctrl = ConnectionControl(self.accounts.person_dir(person)).read()
         signed_in = svc.session.load() is not None and not ctrl.get("disconnected")
         rev = int(ctrl.get("revision") or 0)
-        csrf = self.auth.csrf_token(request)
-        status_badge = badge("Connected", "ok") if signed_in else badge("Not connected", "muted")
+        status_badge = badge("Connected", "ok") if signed_in else badge("Not connected", "neutral")
         body = (
-            f"<section>{status_badge}"
+            f'<article><div class="card-head"><h2>iHerb account</h2>{status_badge}</div>'
+            f'<div class="actions">'
             f'<form method="post" action="/connections/start">'
-            f'<input type="hidden" name="csrf" value="{html.escape(csrf)}">'
             f'<input type="hidden" name="revision" value="{rev}">'
             f'<button type="submit">{"Reconnect iHerb" if signed_in else "Connect iHerb"}</button></form>'
         )
         if signed_in:
             body += (
-                f'<form method="post" action="/connections/disconnect">'
-                f'<input type="hidden" name="csrf" value="{html.escape(csrf)}">'
-                f'<button type="submit">Disconnect</button></form>'
+                '<form method="post" action="/connections/disconnect">'
+                '<button type="submit" class="secondary">Disconnect</button></form>'
             )
-        body += "</section>"
+        body += (
+            '<form method="post" action="/connections/logout">'
+            '<button type="submit" class="secondary">Sign out</button></form>'
+            "</div></article>"
+        )
+        suite = self.auth.suite(request)
         return HTMLResponse(
             connection_page(
-                "iHerb connection",
+                "iHerb",
                 body,
                 intro="Sign in to iHerb in a private browser window. Nothing is typed or clicked for you.",
+                login_url=self.path + "login",
+                suite=suite,
                 identity=page_identity(),
-            )
+            ),
+            headers={"Cache-Control": "no-store"},
         )
 
     async def _start(self, request: Request) -> Response:
-        user = self.auth.current(request)
-        if user is None:
-            return RedirectResponse(url="/connections/login", status_code=303)
-        form = parse_qs((await request.body()).decode("utf-8", "replace"))
-        if not self.auth.check_csrf(request, (form.get("csrf") or [""])[0]):
-            return HTMLResponse("Invalid CSRF token", status_code=403)
-        person = self._person_id(user)
+        identity = self.auth.identity(request)
+        if identity is None or not self.auth.origin_ok(request):
+            return self.auth.refused(request)
+        person = self._person_id(identity)
         ctrl = ConnectionControl(self.accounts.person_dir(person)).read()
         rev = str(int(ctrl.get("revision") or 0))
         try:
@@ -233,36 +244,36 @@ class Connections:
             )
         except LinkLimited:
             return HTMLResponse("Too many sign-in attempts; wait a few minutes and try again.", status_code=429)
-        return RedirectResponse(url=link.url, status_code=303)
+        return RedirectResponse(url=link.url, status_code=303, headers={"Cache-Control": "no-store"})
 
     async def _disconnect(self, request: Request) -> Response:
-        user = self.auth.current(request)
-        if user is None:
-            return RedirectResponse(url="/connections/login", status_code=303)
-        form = parse_qs((await request.body()).decode("utf-8", "replace"))
-        if not self.auth.check_csrf(request, (form.get("csrf") or [""])[0]):
-            return HTMLResponse("Invalid CSRF token", status_code=403)
-        person = self._person_id(user)
+        identity = self.auth.identity(request)
+        if identity is None or not self.auth.origin_ok(request):
+            return self.auth.refused(request)
+        person = self._person_id(identity)
         ctrl = ConnectionControl(self.accounts.person_dir(person))
         ctrl.disconnect()
         self.accounts.for_person(person).session.clear()
-        return RedirectResponse(url="/connections/", status_code=303)
+        return RedirectResponse(url=self.prefix + "/", status_code=303, headers={"Cache-Control": "no-store"})
 
 
 class BrowserRoutes:
-    """ASGI middleware routing ``/connections/*`` and ``/connect/*`` to ``Connections`` ahead of MCP bearer auth."""
+    """ASGI middleware routing ``/``, ``/connections/*``, and ``/connect/*`` ahead of MCP bearer auth."""
 
     def __init__(self, app: Any, *, connections: Connections) -> None:
         self.app = app
         self.connections = connections
         self.browser_app = connections.build_app()
         prefix = connections.prefix
+        self._home = prefix + "/"
         self._prefixes = (
             f"{prefix}/connections",
             f"{prefix}/connect",
         )
 
     def _matches(self, path: str) -> bool:
+        if path == self._home:
+            return True
         return any(path == p or path.startswith(p + "/") for p in self._prefixes)
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:

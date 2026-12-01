@@ -92,12 +92,12 @@ def test_connections_authorize_and_on_signed_in(tmp_path: Path) -> None:
         def __init__(self, person: str | None) -> None:
             self._person = person
 
-        def current(self, _conn):
+        def identity(self, _conn):
             if self._person is None:
                 return None
-            return SimpleNamespace(subject=self._person, claims={"person_id": self._person})
+            return {"subject": self._person, "issuer": "https://id.example.test", "claims": {"person_id": self._person}}
 
-        def routes(self, _prefix: str):
+        def routes(self, _prefix: str = "/connections"):
             return []
 
     class FakeClient:
