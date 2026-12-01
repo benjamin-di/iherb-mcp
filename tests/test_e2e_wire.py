@@ -16,8 +16,7 @@ import httpx
 import pytest
 from signin_window.oidc import BrowserAuth, OIDCConfig
 from starlette.testclient import TestClient
-from test_parser import PRODUCT_DETAIL_HTML, SEARCH_DOM_HTML
-from test_server_and_wire import REVIEW_SUMMARY_JSON, REVIEWS_LIST_JSON, TOP_SELLERS_HTML
+from test_server_and_wire import CATALOG_SEARCH_JSON, REVIEW_SUMMARY_JSON, REVIEWS_LIST_JSON, TOP_SELLERS_HTML
 
 from iherb_mcp.auth import require_bearer
 from iherb_mcp.cli import build_parser, command
@@ -80,20 +79,18 @@ class _StatefulFakeIherb:
         headers = {k.lower(): v for k, v in request.headers.items()}
         self.requests.append((request.method, path, headers))
 
-        if path == "/search":
+        if path == "/search/99999":
+            return httpx.Response(200, json={"totalSize": 0, "products": []})
+        if path.startswith("/search/"):
             if self.challenge_next_search:
                 self.challenge_next_search = False
                 return httpx.Response(
                     403,
                     text="<html><title>Just a moment...</title>challenges.cloudflare.com</html>",
                 )
-            return httpx.Response(200, text=SEARCH_DOM_HTML)
-        if path == "/pr/p/61864":
-            return httpx.Response(200, text=PRODUCT_DETAIL_HTML)
-        if path == "/pr/p/99999":
-            return httpx.Response(404, text="<title>404</title>Page Not Found")
-        if path.startswith("/c/"):
-            return httpx.Response(200, text=SEARCH_DOM_HTML)
+            return httpx.Response(200, json=CATALOG_SEARCH_JSON)
+        if path.startswith("/category/"):
+            return httpx.Response(200, json=CATALOG_SEARCH_JSON)
         if path == "/Catalog/TopSellers/":
             return httpx.Response(200, text=TOP_SELLERS_HTML)
         if path == "/ugc/api/product/61864/review/summary":

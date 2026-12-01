@@ -11,7 +11,6 @@ import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from test_parser import PRODUCT_DETAIL_HTML, SEARCH_DOM_HTML
 
 from iherb_mcp.auth import AuthConfigError, require_bearer
 from iherb_mcp.config import ConfigError, Settings
@@ -98,16 +97,43 @@ def _mock_transport_factory(handler: Any) -> Any:
     return factory
 
 
+CATALOG_PRODUCT_61864 = {
+    "productId": 61864,
+    "displayName": "California Gold Nutrition, Gold C, USP Grade Vitamin C, 1,000 mg, 60 Veggie Capsules",
+    "url": "https://hk.iherb.com/pr/california-gold-nutrition-gold-c-usp-grade-vitamin-c-1-000-mg-60-veggie-capsules/61864",
+    "partNumber": "CGN-00931",
+    "listPrice": "HK$46.31",
+    "discountPrice": "HK$46.31",
+    "discountPriceValue": "46.31",
+    "isOutOfStock": False,
+    "isDiscontinued": False,
+    "isNotAvailable": False,
+    "rating": 4.8,
+    "ratingCount": 390992,
+    "brandCode": "CGN",
+    "brandName": "California Gold Nutrition",
+    "primaryImageIndex": 383,
+    "potency": "1,000 mg",
+    "packageQuantity": "60 count",
+    "productForm": "Vegetarian capsule",
+    "pricePerServing": "HK$0.77/serving",
+    "discountMessage": "30% off code: TEST30",
+}
+
+CATALOG_SEARCH_JSON = {
+    "totalSize": 1,
+    "products": [CATALOG_PRODUCT_61864],
+}
+
+
 def _default_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
-    if path == "/search":
-        return httpx.Response(200, text=SEARCH_DOM_HTML)
-    if path == "/pr/p/61864":
-        return httpx.Response(200, text=PRODUCT_DETAIL_HTML)
-    if path == "/pr/p/99999":
-        return httpx.Response(404, text="<title>404</title>Page Not Found")
-    if path.startswith("/c/"):
-        return httpx.Response(200, text=SEARCH_DOM_HTML)
+    if path == "/search/99999":
+        return httpx.Response(200, json={"totalSize": 0, "products": []})
+    if path.startswith("/search/"):
+        return httpx.Response(200, json=CATALOG_SEARCH_JSON)
+    if path.startswith("/category/"):
+        return httpx.Response(200, json=CATALOG_SEARCH_JSON)
     if path == "/Catalog/TopSellers/":
         return httpx.Response(200, text=TOP_SELLERS_HTML)
     if path == "/ugc/api/product/61864/review/summary":

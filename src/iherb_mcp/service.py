@@ -71,9 +71,15 @@ class IherbService:
             q = raw_q.strip()
             if not q:
                 raise invalid("every query must be non-empty")
-            html = self.site.search_page(q, sort=sort, category=category)
-            parsed = parser.parse_search_html(
-                html, query=q, base_url=self.settings.base_url, currency=self.settings.currency
+            raw = self.site.search_catalog(
+                q,
+                sort=sort,
+                category=category,
+                page=1,
+                page_size=MAX_PER_QUERY if max_price_cents is not None else per_query,
+            )
+            parsed = parser.parse_catalog_search_json(
+                raw, base_url=self.settings.base_url, currency=self.settings.currency
             )
             products = parsed["products"]
             if max_price_cents is not None:
@@ -102,17 +108,22 @@ class IherbService:
             if pid in seen:
                 continue
             seen.add(pid)
-            status_code, html = self.site.product_page(pid)
-            if status_code == 404:
+            item = self.site.product_catalog(pid)
+            if item is None:
                 not_found.append(pid)
                 continue
-            detail = parser.parse_product_html(
-                html, product_id=pid, base_url=self.settings.base_url, currency=self.settings.currency
+            try:
+                summary = self.site.review_summary(pid)
+            except IherbError:
+                summary = None
+            products.append(
+                parser.parse_catalog_product_json(
+                    item,
+                    summary=summary,
+                    base_url=self.settings.base_url,
+                    currency=self.settings.currency,
+                )
             )
-            if detail is None:
-                not_found.append(pid)
-            else:
-                products.append(detail)
         return {"products": products, "not_found": not_found}
 
     def category(
@@ -129,10 +140,8 @@ class IherbService:
             raise invalid("page must be between 1 and 20")
         if not 1 <= limit <= MAX_CATEGORY_ITEMS:
             raise invalid(f"limit must be between 1 and {MAX_CATEGORY_ITEMS}")
-        html = self.site.category_page(category, sort=sort, page=page)
-        parsed = parser.parse_search_html(
-            html, query=category, base_url=self.settings.base_url, currency=self.settings.currency
-        )
+        raw = self.site.category_catalog(category, sort=sort, page=page, page_size=limit)
+        parsed = parser.parse_catalog_search_json(raw, base_url=self.settings.base_url, currency=self.settings.currency)
         return {
             "category": category.strip().lower(),
             "page": page,

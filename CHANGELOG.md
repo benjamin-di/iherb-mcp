@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.8] - 2026-12-02
+
+### Fixed
+
+- Switch `iherb_search`, `iherb_category`, `iherb_get_products`, and `iherb_show_products` from Cloudflare-challenged
+  HTML scraping (`/search`, `/c/`, `/pr/p/`) to iHerb's first-party `catalog.app.iherb.com` JSON APIs
+  (`POST /search/{query}`, `POST /category/{slug}`, `POST /search/{product_id}` + `ugc/api` review summary) with
+  regional `Pref` headers and Cloudinary CDN image URLs.
+
+### Added
+
+- Fleet verification framework: skip-reason ledger (`tests/conftest.py`), schema-1 `surface.json` snapshot and 100%
+  coverage ratchet (`scripts/surface.py`, `tests/test_surface_coverage.py`), and comprehensive Streamable HTTP +
+  Connections wire E2E suite (`tests/test_e2e_wire.py`).
+
 ## [0.1.7] - 2026-12-01
 
 ### Fixed

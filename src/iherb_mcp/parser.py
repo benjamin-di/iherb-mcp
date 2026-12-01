@@ -869,3 +869,135 @@ def _parse_review_distribution(soup: BeautifulSoup) -> dict[str, float | None] |
     if not stars:
         return None
     return {str(n): stars.get(str(n)) for n in range(5, 0, -1)}
+
+
+def _catalog_image_url(item: dict[str, Any], *, size: str = "l") -> str | None:
+    """Build a verified Cloudinary image URL from catalog API fields (brandCode, partNumber, primaryImageIndex)."""
+    brand_code = re.sub(r"[^a-z0-9]", "", str(item.get("brandCode") or "").lower())
+    part_slug = re.sub(r"[^a-z0-9]", "", str(item.get("partNumber") or "").lower())
+    idx = item.get("primaryImageIndex")
+    if not brand_code or not part_slug or idx is None:
+        return None
+    try:
+        idx_int = int(idx)
+    except (TypeError, ValueError):
+        return None
+    if idx_int < 0:
+        return None
+    url = f"https://cloudinary.images-iherb.com/image/upload/f_auto,q_auto:eco/images/{brand_code}/{part_slug}/{size}/{idx_int}.jpg"
+    return links.image_url(url)
+
+
+def _catalog_item_common(
+    item: dict[str, Any], *, base_url: str = "https://www.iherb.com", currency: str = "USD"
+) -> dict[str, Any] | None:
+    pid_raw = item.get("productId")
+    pid = str(pid_raw).strip() if pid_raw is not None else ""
+    if not pid.isdigit():
+        return None
+    title = clean_text(item.get("displayName") or item.get("name") or "", max_len=MAX_TITLE)
+    if not title:
+        return None
+    brand = clean_text(item.get("brandName") or "", max_len=100)
+    cur = currency.upper()
+    discount_cents = parse_price_cents(item.get("discountPriceValue") or item.get("discountPrice"))
+    list_cents = parse_price_cents(item.get("listPrice"))
+    price_cents = discount_cents if discount_cents is not None else list_cents
+    original_cents = (
+        list_cents if (list_cents is not None and price_cents is not None and list_cents > price_cents) else None
+    )
+    rating_raw = item.get("rating")
+    rating = round(float(rating_raw), 2) if isinstance(rating_raw, int | float) and float(rating_raw) > 0 else None
+    review_count = parse_int(item.get("ratingCount"))
+    in_stock = not bool(item.get("isOutOfStock") or item.get("isDiscontinued") or item.get("isNotAvailable"))
+    image = _catalog_image_url(item, size="l")
+    url = links.product_url(pid, item.get("url"), base_url=base_url)
+    ppu_text = clean_text(item.get("pricePerServing"), max_len=60)
+    ppu = None
+    if ppu_text:
+        ppu_cents = parse_price_cents(ppu_text)
+        if ppu_cents is not None:
+            unit = ppu_text.rsplit("/", 1)[1].strip() if "/" in ppu_text else "serving"
+            ppu = {
+                "cents": ppu_cents,
+                "currency": cur,
+                "unit": unit,
+                "display": ppu_text,
+            }
+    if ppu is None and price_cents is not None:
+        ppu = units.price_per_unit(price_cents, title, currency=cur)
+    return {
+        "id": pid,
+        "title": title,
+        "brand": brand,
+        "price": units.format_money(price_cents, cur),
+        "original_price": units.format_money(original_cents, cur) if original_cents is not None else None,
+        "price_per_unit": ppu,
+        "rating": rating,
+        "review_count": review_count,
+        "in_stock": in_stock,
+        "image": image,
+        "url": url,
+    }
+
+
+def parse_catalog_search_json(
+    raw: dict[str, Any],
+    *,
+    base_url: str = "https://www.iherb.com",
+    currency: str = "USD",
+) -> dict[str, Any]:
+    """Parse ``catalog.app.iherb.com`` ``/search/{kw}`` or ``/category/{slug}`` JSON."""
+    products: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw.get("products") or []:
+        if not isinstance(item, dict):
+            continue
+        parsed = _catalog_item_common(item, base_url=base_url, currency=currency)
+        if parsed is None or parsed["id"] in seen:
+            continue
+        seen.add(parsed["id"])
+        products.append(parsed)
+    total = parse_int(raw.get("totalSize"))
+    return {
+        "total_results": total if total is not None else len(products),
+        "products": products,
+    }
+
+
+def parse_catalog_product_json(
+    item: dict[str, Any],
+    *,
+    summary: dict[str, Any] | None = None,
+    base_url: str = "https://www.iherb.com",
+    currency: str = "USD",
+) -> dict[str, Any]:
+    """Build a structured product detail dict from ``catalog.app.iherb.com`` JSON plus optional review summary."""
+    base = _catalog_item_common(item, base_url=base_url, currency=currency)
+    assert base is not None
+    image = base.get("image")
+    photos = [image] if image else []
+    dist: dict[str, float | None] | None = None
+    if isinstance(summary, dict) and isinstance(summary.get("rating"), dict):
+        rating_map = summary["rating"]
+        counts = {
+            "5": parse_int((rating_map.get("fiveStar") or {}).get("count")) or 0,
+            "4": parse_int((rating_map.get("fourStar") or {}).get("count")) or 0,
+            "3": parse_int((rating_map.get("threeStar") or {}).get("count")) or 0,
+            "2": parse_int((rating_map.get("twoStar") or {}).get("count")) or 0,
+            "1": parse_int((rating_map.get("oneStar") or {}).get("count")) or 0,
+        }
+        total = sum(counts.values())
+        if total > 0:
+            dist = {k: round(v * 100.0 / total, 1) for k, v in counts.items()}
+    return {
+        **base,
+        "product_code": clean_text(item.get("partNumber"), max_len=60) or None,
+        "potency": clean_text(item.get("potency"), max_len=80) or None,
+        "package_quantity": clean_text(item.get("packageQuantity"), max_len=80) or None,
+        "product_form": clean_text(item.get("productForm"), max_len=80) or None,
+        "promo_message": clean_text(item.get("discountMessage"), max_len=160) or None,
+        "recent_activity": clean_text(item.get("recentActivityMessage"), max_len=120) or None,
+        "photos": photos,
+        "review_distribution": dist,
+    }

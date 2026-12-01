@@ -42,6 +42,7 @@ ALLOWED_PATH_PREFIXES: tuple[str, ...] = (
     "/search",
     "/pr/",
     "/c/",
+    "/category/",
     "/Catalog/TopSellers/",
     "/ugc/api/review",
     "/ugc/api/product/",
@@ -60,6 +61,15 @@ SORT_PARAMS: dict[str, str] = {
     "price-asc": "2",
     "price-desc": "3",
     "newest": "10",
+}
+
+CATALOG_SORT_PARAMS: dict[str, int] = {
+    "relevance": 0,
+    "best-selling": 2,
+    "rating": 1,
+    "price-asc": 4,
+    "price-desc": 3,
+    "newest": 10,
 }
 
 _MIN_INTERVAL_S = 1.0
@@ -254,6 +264,19 @@ class Transport:
         except ValueError:
             raise IherbError("schema_changed", log_detail="expected JSON from iHerb endpoint") from None
 
+    def catalog_headers(self) -> dict[str, str]:
+        import json
+
+        pref = json.dumps(
+            {
+                "lac": self.language,
+                "ctc": self.country,
+                "crc": self.currency,
+            },
+            separators=(",", ":"),
+        )
+        return {"Pref": pref}
+
     def cart_headers(self) -> dict[str, str]:
         import json
 
@@ -348,6 +371,81 @@ class Site:
         url = f"{self.base_url}/c/{slug}{qs}"
         _, body = self.transport.get_html(url)
         return body
+
+    def search_catalog(
+        self,
+        query: str,
+        *,
+        sort: str = "relevance",
+        category: str | None = None,
+        page: int = 1,
+        page_size: int = 24,
+    ) -> dict[str, Any]:
+        encoded = urllib.parse.quote(query.strip(), safe="")
+        url = f"{CATALOG_APP_BASE}/search/{encoded}"
+        payload: dict[str, Any] = {
+            "sort": CATALOG_SORT_PARAMS.get(sort, 0),
+            "page": int(page),
+            "pageSize": int(page_size),
+        }
+        if category:
+            payload["categoryIds"] = [str(category).strip()]
+        _, data = self.transport.request_json(
+            "POST",
+            url,
+            json_body=payload,
+            extra_headers=self.transport.catalog_headers(),
+            anonymous=True,
+        )
+        if not isinstance(data, dict):
+            raise IherbError("schema_changed", log_detail="catalog search response was not a JSON object")
+        return data
+
+    def category_catalog(
+        self,
+        category: str,
+        *,
+        sort: str = "best-selling",
+        page: int = 1,
+        page_size: int = 24,
+    ) -> dict[str, Any]:
+        slug = category.strip().lower()
+        if not _CATEGORY_RE.fullmatch(slug):
+            raise IherbError("invalid_argument", "category must be a lowercase slug like 'vitamin-c' or 'omega-3'")
+        url = f"{CATALOG_APP_BASE}/category/{slug}"
+        payload: dict[str, Any] = {
+            "sort": CATALOG_SORT_PARAMS.get(sort, 2),
+            "page": int(page),
+            "pageSize": int(page_size),
+        }
+        status_code, data = self.transport.request_json(
+            "POST",
+            url,
+            json_body=payload,
+            extra_headers=self.transport.catalog_headers(),
+            anonymous=True,
+        )
+        if status_code == 404 or not isinstance(data, dict):
+            raise IherbError("not_found", f"category {slug!r} was not found")
+        return data
+
+    def product_catalog(self, product_id: str) -> dict[str, Any] | None:
+        if not _PRODUCT_ID_RE.fullmatch(product_id):
+            raise IherbError("invalid_argument", f"product id {product_id!r} must be numeric")
+        url = f"{CATALOG_APP_BASE}/search/{product_id}"
+        status_code, data = self.transport.request_json(
+            "POST",
+            url,
+            json_body={"page": 1, "pageSize": 5},
+            extra_headers=self.transport.catalog_headers(),
+            anonymous=True,
+        )
+        if status_code == 404 or not isinstance(data, dict):
+            return None
+        for item in data.get("products") or []:
+            if isinstance(item, dict) and str(item.get("productId") or "") == product_id:
+                return item
+        return None
 
     def top_sellers_page(self) -> str:
         url = f"{self.base_url}/Catalog/TopSellers/"

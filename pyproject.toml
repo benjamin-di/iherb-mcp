@@ -1,6 +1,6 @@
 [project]
 name = "iherb-mcp"
-version = "0.1.7"
+version = "0.1.8"
 description = "MCP server for iHerb: batched product search, supplement facts, product cards, categories and top sellers; never places or pays for orders"
 readme = "README.md"
 license = "MIT"

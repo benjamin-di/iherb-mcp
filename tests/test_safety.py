@@ -67,6 +67,7 @@ def test_allowlisted_hosts_and_paths_pinned() -> None:
         "/search",
         "/pr/",
         "/c/",
+        "/category/",
         "/Catalog/TopSellers/",
         "/ugc/api/review",
         "/ugc/api/product/",
