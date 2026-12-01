@@ -188,22 +188,80 @@ def test_parse_category_data_cart_info_fallback() -> None:
     assert res["products"][0]["original_price"]["cents"] == 1400
 
 
-def test_parse_top_sellers_legacy_rows() -> None:
+def test_parse_top_sellers_modern_best_sellers_row() -> None:
     html = """
-    <div class="best-sellers-row">
-      <a href="https://www.iherb.com/pr/top-omega/55123">
-        <img src="https://s3.images-iherb.com/top/top55123/m/1.jpg" />
-      </a>
-      <span>#1</span>
-      <span>Top Brand, Omega-3, 180 Softgels</span>
-      <span>ignored</span>
-      <span>$19.95</span>
+    <div class="best-sellers-row row">
+      <div class="best-sellers-num"><span>1</span></div>
+      <div class="best-sellers-image">
+        <a href="https://hk.iherb.com/pr/example-brand-probiotics-60-veggie-capsules/64009">
+          <img src="https://cloudinary.images-iherb.com/image/upload/images/exb/exb00965/t/302.jpg" />
+        </a>
+      </div>
+      <div class="best-sellers-desc">
+        <div class="description">
+          <a href="https://hk.iherb.com/pr/example-brand-probiotics-60-veggie-capsules/64009">
+            <span class="product-title" itemprop="name">Example Brand, Probiotics, 60 Veggie Capsules</span>
+          </a>
+        </div>
+        <div class="rating">
+          <a class="stars" title="4.7/5 - 173,739 Reviews"></a>
+          <a class="rating-count"><span>173,739</span></a>
+        </div>
+        <div class="price">
+          <div class="list-price">HK$186.11</div>
+        </div>
+      </div>
     </div>
     """
-    items = parser.parse_top_sellers_html(html)
+    items = parser.parse_top_sellers_html(html, base_url="https://hk.iherb.com", currency="HKD")
     assert len(items) == 1
-    assert items[0]["id"] == "55123"
-    assert items[0]["price"]["cents"] == 1995
+    first = items[0]
+    assert first["id"] == "64009"
+    assert first["brand"] == "Example Brand"
+    assert first["price"] == {"cents": 18611, "currency": "HKD", "display": "HK$186.11"}
+    assert first["price_per_unit"]["per"] == "capsule"
+    assert first["rating"] == 4.7
+    assert first["review_count"] == 173739
+
+
+def test_parse_reviews_payload_strips_reviewer_pii() -> None:
+    summary = {
+        "rating": {
+            "fiveStar": {"count": 80},
+            "fourStar": {"count": 10},
+            "threeStar": {"count": 5},
+            "twoStar": {"count": 3},
+            "oneStar": {"count": 2},
+        }
+    }
+    reviews = {
+        "totalCount": 100,
+        "items": [
+            {
+                "ratingValue": 50,
+                "postedDate": "2026-06-27T11:31:41.074Z",
+                "reviewTitle": "Solid quality\x1b[31m",
+                "reviewText": "Easy to swallow and gentle on the stomach.",
+                "verifiedPurchase": True,
+                "helpfulYes": 7,
+                "customerNickname": "RealUser123",
+                "countryCode": "HK",
+            },
+            {"isDeleted": True, "ratingValue": 10, "reviewText": "Deleted"},
+        ],
+    }
+    out = parser.parse_reviews_payload(product_id="61864", summary=summary, reviews=reviews, limit=5)
+    assert out["id"] == "61864"
+    assert out["count"] == 100
+    assert out["average"] == 4.63
+    assert out["by_rating"] == {"5": 80, "4": 10, "3": 5, "2": 3, "1": 2}
+    assert len(out["reviews"]) == 1
+    row = out["reviews"][0]
+    assert row["rating"] == 5
+    assert row["date"] == "2026-06-27"
+    assert row["title"] == "Solid quality"
+    assert "customerNickname" not in row
+    assert "countryCode" not in row
 
 
 def test_parse_product_detail_full() -> None:

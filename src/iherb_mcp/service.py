@@ -147,6 +147,16 @@ class IherbService:
         items = parser.parse_top_sellers_html(html, base_url=self.settings.base_url, currency=self.settings.currency)
         return {"products": items[:limit]}
 
+    def reviews(self, product_id: str, *, limit: int = 5, rating: int | None = None) -> dict[str, Any]:
+        pid = str(product_id).strip()
+        if not 1 <= limit <= 10:
+            raise invalid("limit must be between 1 and 10")
+        if rating is not None and not 1 <= rating <= 5:
+            raise invalid("rating must be between 1 and 5")
+        summary = self.site.review_summary(pid)
+        rev = self.site.reviews_list(pid, limit=limit, rating=rating, language=self.settings.language)
+        return parser.parse_reviews_payload(product_id=pid, summary=summary, reviews=rev, limit=limit)
+
     def status(self, *, check: bool = False) -> dict[str, Any]:
         sess = self.session.load()
         snap = self.state.snapshot()

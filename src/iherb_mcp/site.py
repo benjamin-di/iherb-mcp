@@ -32,12 +32,14 @@ log = logging.getLogger("iherb.site")
 
 HOSTS: frozenset[str] = frozenset(f"{sub}.iherb.com" for sub in COUNTRY_SUBDOMAINS.values()) | {"www.iherb.com"}
 
-# Read-only catalog path prefixes. Checkout, payment, order, address, and profile endpoints do not exist here.
+# Read-only catalog & public review path prefixes. No checkout, payment, order, address, or profile writes exist.
 ALLOWED_PATH_PREFIXES: tuple[str, ...] = (
     "/search",
     "/pr/",
     "/c/",
     "/Catalog/TopSellers/",
+    "/ugc/api/review",
+    "/ugc/api/product/",
 )
 
 SORT_PARAMS: dict[str, str] = {
@@ -107,22 +109,23 @@ class Transport:
             self._client = httpx.Client(timeout=_TIMEOUT_S, follow_redirects=False, http2=False)
         return self._client
 
-    def _headers(self) -> dict[str, str]:
-        sess = self.session.load()
+    def _headers(self, *, anonymous: bool = False, accept: str | None = None) -> dict[str, str]:
+        sess = None if anonymous else self.session.load()
         ua = sess.user_agent if sess else DEFAULT_UA
-        cookies = preference_cookies(self.country, self.currency, self.language)
-        if sess is not None:
-            cookies.update(self.session.cookie_dict())
         headers = {
             "User-Agent": ua,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept": accept or "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": f"{self.language},en;q=0.8",
-            "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items()),
         }
+        if not anonymous:
+            cookies = preference_cookies(self.country, self.currency, self.language)
+            if sess is not None:
+                cookies.update(self.session.cookie_dict())
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
         return headers
 
-    def get_html(self, url: str) -> tuple[int, str]:
-        """Fetch an allowlisted iHerb page with pacing, budgets, breaker, and safe redirect checking."""
+    def _fetch(self, url: str, *, anonymous: bool = False, accept: str | None = None) -> tuple[int, str]:
+        """Fetch an allowlisted iHerb resource with pacing, budgets, breaker, and safe redirect checking."""
         target = check_url(url)
         self.shared_state.check_pause()
         self.account_state.check_pause()
@@ -139,7 +142,7 @@ class Transport:
             if self._last_request and elapsed < self._min_interval:
                 self._sleep(self._min_interval - elapsed)
 
-            headers = self._headers()
+            headers = self._headers(anonymous=anonymous, accept=accept)
             client = self._get_client()
             current = target
             response: httpx.Response | None = None
@@ -173,6 +176,20 @@ class Transport:
             return response.status_code, body
         finally:
             self._gate.release()
+
+    def get_html(self, url: str) -> tuple[int, str]:
+        return self._fetch(url)
+
+    def get_json(self, url: str, *, anonymous: bool = True) -> tuple[int, Any]:
+        import json
+
+        status_code, body = self._fetch(url, anonymous=anonymous, accept="application/json")
+        if status_code == 404 or not body.strip():
+            return status_code, None
+        try:
+            return status_code, json.loads(body)
+        except ValueError:
+            raise IherbError("schema_changed", log_detail="expected JSON from iHerb endpoint") from None
 
 
 def _parse_retry_after(raw: str | None) -> int | None:
@@ -236,3 +253,22 @@ class Site:
         url = f"{self.base_url}/Catalog/TopSellers/"
         _, body = self.transport.get_html(url)
         return body
+
+    def review_summary(self, product_id: str) -> dict[str, Any] | None:
+        if not _PRODUCT_ID_RE.fullmatch(product_id):
+            raise IherbError("invalid_argument", f"product id {product_id!r} must be numeric")
+        url = f"{self.base_url}/ugc/api/product/{product_id}/review/summary"
+        _, data = self.transport.get_json(url, anonymous=True)
+        return data if isinstance(data, dict) else None
+
+    def reviews_list(
+        self, product_id: str, *, limit: int = 5, rating: int | None = None, language: str = "en-US"
+    ) -> dict[str, Any] | None:
+        if not _PRODUCT_ID_RE.fullmatch(product_id):
+            raise IherbError("invalid_argument", f"product id {product_id!r} must be numeric")
+        params: dict[str, Any] = {"pid": product_id, "limit": limit, "sortId": 6, "lc": language}
+        if rating is not None:
+            params["rating"] = rating * 10
+        url = f"{self.base_url}/ugc/api/review?{urllib.parse.urlencode(params)}"
+        _, data = self.transport.get_json(url, anonymous=True)
+        return data if isinstance(data, dict) else None

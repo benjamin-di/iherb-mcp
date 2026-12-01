@@ -25,21 +25,57 @@ EXPECTED_TOOLS = {
     "iherb_show_products",
     "iherb_category",
     "iherb_top_sellers",
+    "iherb_reviews",
     "iherb_status",
     "iherb_connect",
 }
 
 TOP_SELLERS_HTML = """
-<div class="best-sellers-row">
-  <a href="https://www.iherb.com/pr/top-omega/55123">
-    <img src="https://s3.images-iherb.com/top/top55123/m/1.jpg" />
-  </a>
-  <span>#1</span>
-  <span>Top Brand, Omega-3, 180 Softgels</span>
-  <span>ignored</span>
-  <span>$19.95</span>
+<div class="best-sellers-row row">
+  <div class="best-sellers-image">
+    <a href="https://www.iherb.com/pr/top-omega/55123">
+      <img src="https://s3.images-iherb.com/top/top55123/m/1.jpg" />
+    </a>
+  </div>
+  <div class="best-sellers-desc">
+    <div class="description">
+      <a href="https://www.iherb.com/pr/top-omega/55123">
+        <span class="product-title" itemprop="name">Top Brand, Omega-3, 180 Softgels</span>
+      </a>
+    </div>
+    <div class="rating">
+      <a class="stars" title="4.8/5 - 5,000 Reviews"></a>
+      <a class="rating-count"><span>5,000</span></a>
+    </div>
+    <div class="price"><div class="list-price">$19.95</div></div>
+  </div>
 </div>
 """
+
+REVIEW_SUMMARY_JSON = {
+    "rating": {
+        "fiveStar": {"count": 80},
+        "fourStar": {"count": 10},
+        "threeStar": {"count": 5},
+        "twoStar": {"count": 3},
+        "oneStar": {"count": 2},
+    }
+}
+
+REVIEWS_LIST_JSON = {
+    "totalCount": 100,
+    "items": [
+        {
+            "ratingValue": 50,
+            "postedDate": "2026-06-27T11:31:41.074Z",
+            "reviewTitle": "Great product",
+            "reviewText": "Works well.",
+            "verifiedPurchase": True,
+            "helpfulYes": 3,
+            "customerNickname": "ShouldNotAppear",
+        }
+    ],
+}
 
 
 def _mock_transport_factory(handler: Any) -> Any:
@@ -71,6 +107,12 @@ def _default_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=SEARCH_DOM_HTML)
     if path == "/Catalog/TopSellers/":
         return httpx.Response(200, text=TOP_SELLERS_HTML)
+    if path == "/ugc/api/product/61864/review/summary":
+        assert "cookie" not in {k.lower() for k in request.headers}, "reviews must be anonymous"
+        return httpx.Response(200, json=REVIEW_SUMMARY_JSON)
+    if path == "/ugc/api/review":
+        assert "cookie" not in {k.lower() for k in request.headers}, "reviews must be anonymous"
+        return httpx.Response(200, json=REVIEWS_LIST_JSON)
     return httpx.Response(404, text="not found")
 
 
@@ -165,6 +207,13 @@ async def test_wire_tools_end_to_end(tmp_path: Path) -> None:
         top = await client.call_tool("iherb_top_sellers", {"limit": 5})
         assert not top.is_error
         assert top.structured_content["products"][0]["id"] == "55123"
+        assert top.structured_content["products"][0]["price"]["cents"] == 1995
+
+        revs = await client.call_tool("iherb_reviews", {"id": "61864", "limit": 3})
+        assert not revs.is_error
+        assert revs.structured_content["average"] == 4.63
+        assert revs.structured_content["reviews"][0]["rating"] == 5
+        assert "ShouldNotAppear" not in json.dumps(revs.structured_content)
 
         status = await client.call_tool("iherb_status", {"check": True})
         assert not status.is_error

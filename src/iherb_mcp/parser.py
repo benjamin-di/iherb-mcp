@@ -434,28 +434,64 @@ def parse_top_sellers_html(
 
     out: list[dict[str, Any]] = []
     for row in soup.select("div.best-sellers-row"):
-        anchor = row.select_one("a[href]")
+        anchor = row.select_one("div.description a[href], a[href*='/pr/'], a[href]")
         if not isinstance(anchor, Tag):
             continue
         href = str(anchor.get("href") or "")
         pid = _extract_id_from_url(href)
         if not pid:
             continue
-        spans = row.find_all("span")
-        name = spans[1].get_text(" ", strip=True) if len(spans) > 1 else anchor.get_text(" ", strip=True)
-        price_text = spans[3].get_text(strip=True) if len(spans) > 3 else ""
+        title_el = row.select_one("span.product-title, [itemprop='name']")
+        if title_el is not None:
+            name = title_el.get_text(" ", strip=True)
+        else:
+            spans = row.find_all("span")
+            name = spans[1].get_text(" ", strip=True) if len(spans) > 1 else anchor.get_text(" ", strip=True)
+
+        brand = name.split(",", 1)[0].strip() if "," in name else ""
+
+        disc_el = row.select_one("div.price .discount-price, div.price .price-discount")
+        list_el = row.select_one("div.price .list-price, div.price .price-olp")
+        price_el = row.select_one("div.price")
+        disc_cents = parse_price_cents(disc_el.get_text(strip=True)) if disc_el is not None else None
+        list_cents = parse_price_cents(list_el.get_text(strip=True)) if list_el is not None else None
+        if disc_cents is not None:
+            price_cents = disc_cents
+            orig_cents = list_cents
+        elif list_cents is not None:
+            price_cents = list_cents
+            orig_cents = None
+        elif price_el is not None:
+            price_cents = parse_price_cents(price_el.get_text(" ", strip=True))
+            orig_cents = None
+        else:
+            spans = row.find_all("span")
+            price_cents = parse_price_cents(spans[3].get_text(strip=True)) if len(spans) > 3 else None
+            orig_cents = None
+
+        rating = None
+        stars = row.select_one("a.stars")
+        if isinstance(stars, Tag) and stars.get("title"):
+            try:
+                rating = float(str(stars["title"]).split("/")[0].strip())
+            except ValueError:
+                rating = None
+
+        review_el = row.select_one("a.rating-count span, a.rating-count")
+        review_count = parse_int(review_el.get_text(strip=True)) if review_el is not None else None
+
         img = row.select_one("img")
         img_src = str(img.get("src") or "") if isinstance(img, Tag) else None
         out.append(
             _summary_item(
                 product_id=pid,
                 name=name,
-                brand="",
-                price_cents=parse_price_cents(price_text),
-                original_cents=None,
+                brand=brand,
+                price_cents=price_cents,
+                original_cents=orig_cents,
                 currency=detected_currency,
-                rating=None,
-                review_count=None,
+                rating=rating,
+                review_count=review_count,
                 in_stock=True,
                 raw_url=href,
                 image=img_src,
@@ -463,6 +499,80 @@ def parse_top_sellers_html(
             )
         )
     return out
+
+
+# -- Public Reviews (UGC JSON) ----------------------------------------------------------------
+
+MAX_REVIEW_CHARS = 300
+_STAR_KEYS = (
+    ("5", "fiveStar"),
+    ("4", "fourStar"),
+    ("3", "threeStar"),
+    ("2", "twoStar"),
+    ("1", "oneStar"),
+)
+
+
+def parse_reviews_payload(
+    *,
+    product_id: str,
+    summary: dict[str, Any] | None,
+    reviews: dict[str, Any] | None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """Build an allowlisted, PII-free review summary and recent comments list."""
+    rating_obj = (summary or {}).get("rating") if isinstance(summary, dict) else None
+    by_rating: dict[str, int] = {}
+    total_count = 0
+    weighted_sum = 0
+    if isinstance(rating_obj, dict):
+        for star_str, key in _STAR_KEYS:
+            bucket = rating_obj.get(key)
+            cnt = int(bucket.get("count") or 0) if isinstance(bucket, dict) else 0
+            by_rating[star_str] = cnt
+            total_count += cnt
+            weighted_sum += int(star_str) * cnt
+    average = round(weighted_sum / total_count, 2) if total_count > 0 else None
+
+    rows: list[dict[str, Any]] = []
+    raw_items = (reviews or {}).get("items") if isinstance(reviews, dict) else None
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if not isinstance(item, dict) or item.get("isDeleted"):
+                continue
+            raw_rating = item.get("ratingValue")
+            stars = round(float(raw_rating) / 10.0, 1) if isinstance(raw_rating, int | float) else None
+            if stars is not None and stars.is_integer():
+                stars = int(stars)
+            posted = str(item.get("postedDate") or "")[:10] or None
+            title = clean_text(item.get("reviewTitle"), max_len=140) or None
+            comment = clean_text(item.get("reviewText"), max_len=MAX_REVIEW_CHARS)
+            rows.append(
+                {
+                    "rating": stars,
+                    "date": posted,
+                    "title": title,
+                    "comment": comment,
+                    "verified_purchase": bool(item.get("verifiedPurchase")),
+                    "helpful_yes": int(item.get("helpfulYes") or 0),
+                }
+            )
+            if len(rows) >= limit:
+                break
+
+    total_reviews = (
+        int(reviews["totalCount"])
+        if isinstance(reviews, dict) and isinstance(reviews.get("totalCount"), int)
+        else total_count
+    )
+    return {
+        "id": str(product_id),
+        "average": average,
+        "count": total_count,
+        "by_rating": by_rating or {str(n): 0 for n in range(5, 0, -1)},
+        "total_reviews": total_reviews,
+        "reviews": rows,
+    }
 
 
 # -- Product Detail ---------------------------------------------------------------------------

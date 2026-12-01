@@ -69,7 +69,8 @@ cards. **You buy yourself, on iHerb:** this server never places, pays for, or mo
 | `iherb_get_products(ids[1..10])` | R0 read | Full product details by numeric id: pricing, unit price, stock, product code, UPC, shipping weight, description, ingredients, suggested use, warnings, structured `supplement_facts`, `review_distribution`, `photos`, and `url`. |
 | `iherb_show_products(items[{id, note}] 1..12, title)` | R0 read | Visual product cards via MCP Apps (`ui://iherb/products.html`) with a concise text fallback for non-Apps clients. |
 | `iherb_category(category, sort, page, limit)` | R0 read | Browse an iHerb category slug (e.g. `vitamin-c`, `omega-3-fish-oil`). |
-| `iherb_top_sellers(limit)` | R0 read | Current iHerb top-selling products. |
+| `iherb_top_sellers(limit)` | R0 read | Current iHerb top-selling products (with price, unit price, rating, review count). |
+| `iherb_reviews(id, limit 1..10, rating)` | R0 read | Public review star breakdown and recent comments (sent anonymously without session cookies; reviewer identities stripped). |
 | `iherb_status(check)` | R0 read | Session state, region/currency, UTC daily budget, active pause, and last error. `check=true` runs one budgeted canary read. |
 | `iherb_connect()` | R0 read | Instructions or Connections URL for browser sign-in. Starts nothing. |
 
