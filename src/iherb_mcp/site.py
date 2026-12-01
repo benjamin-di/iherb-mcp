@@ -30,9 +30,14 @@ from .state import StateStore
 
 log = logging.getLogger("iherb.site")
 
-HOSTS: frozenset[str] = frozenset(f"{sub}.iherb.com" for sub in COUNTRY_SUBDOMAINS.values()) | {"www.iherb.com"}
+HOSTS: frozenset[str] = frozenset(f"{sub}.iherb.com" for sub in COUNTRY_SUBDOMAINS.values()) | {
+    "www.iherb.com",
+    "catalog.app.iherb.com",
+    "checkout9.iherb.com",
+}
 
-# Read-only catalog & public review path prefixes. No checkout, payment, order, address, or profile writes exist.
+# Allowlisted catalog, public review, cart, and read-only order-history path prefixes.
+# Checkout submission, payment, promo/voucher, address, profile, and clear-entire-cart paths do not exist here.
 ALLOWED_PATH_PREFIXES: tuple[str, ...] = (
     "/search",
     "/pr/",
@@ -40,7 +45,13 @@ ALLOWED_PATH_PREFIXES: tuple[str, ...] = (
     "/Catalog/TopSellers/",
     "/ugc/api/review",
     "/ugc/api/product/",
+    "/catalog/currentUser",
+    "/api/Carts/v2",
+    "/users/dashboard/api/GetRecentOrders",
 )
+
+CART_BASE = "https://checkout9.iherb.com"
+CATALOG_APP_BASE = "https://catalog.app.iherb.com"
 
 SORT_PARAMS: dict[str, str] = {
     "relevance": "",
@@ -68,10 +79,14 @@ class PacingGate:
 
 
 def check_url(url: str) -> str:
-    """Validate that ``url`` targets an allowlisted iHerb host and read-only path."""
+    """Validate that ``url`` targets an allowlisted iHerb host and path."""
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not is_iherb_host(host) or host not in HOSTS:
+    if (
+        parts.scheme != "https"
+        or host not in HOSTS
+        or (not is_iherb_host(host) and host not in ("catalog.app.iherb.com", "checkout9.iherb.com"))
+    ):
         raise IherbError("upstream_error", log_detail=f"refused non-allowlisted host {host}")
     if parts.username is not None or parts.port is not None:
         raise IherbError("upstream_error", log_detail="refused URL with userinfo or explicit port")
@@ -134,9 +149,20 @@ class Transport:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
         return headers
 
-    def _fetch(self, url: str, *, anonymous: bool = False, accept: str | None = None) -> tuple[int, str]:
+    def _fetch(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        json_body: Any | None = None,
+        extra_headers: dict[str, str] | None = None,
+        anonymous: bool = False,
+        accept: str | None = None,
+    ) -> tuple[int, str]:
         """Fetch an allowlisted iHerb resource with pacing, budgets, breaker, and safe redirect checking."""
         target = check_url(url)
+        if method == "DELETE" and urllib.parse.urlsplit(target).path.rstrip("/") == "/api/Carts/v2/lineitems":
+            raise IherbError("upstream_error", log_detail="refused clear-entire-cart endpoint")
         self.shared_state.check_pause()
         self.account_state.check_pause()
 
@@ -153,17 +179,20 @@ class Transport:
                 self._sleep(self._min_interval - elapsed)
 
             headers = self._headers(anonymous=anonymous, accept=accept)
+            if extra_headers:
+                headers.update(extra_headers)
             client = self._get_client()
             current = target
             response: httpx.Response | None = None
-            for _ in range(_MAX_REDIRECTS + 1):
+            max_hops = 0 if method != "GET" else _MAX_REDIRECTS
+            for _ in range(max_hops + 1):
                 try:
-                    response = client.get(current, headers=headers)
+                    response = client.request(method, current, headers=headers, json=json_body)
                 except httpx.HTTPError as exc:
                     raise IherbError("upstream_error", log_detail=f"http error {type(exc).__name__}") from None
                 finally:
                     self._pacing.last_request = self._monotonic()
-                if response.status_code in (301, 302, 303, 307, 308):
+                if method == "GET" and response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if not location:
                         break
@@ -175,6 +204,8 @@ class Transport:
             if len(response.content) > MAX_BODY:
                 raise IherbError("upstream_error", log_detail=f"response exceeded {MAX_BODY} bytes")
             body = response.text
+            if response.status_code == 401:
+                raise IherbError("session_expired", log_detail="upstream 401")
             if response.status_code == 429 or is_challenge_page(body, response.status_code):
                 retry_after = _parse_retry_after(response.headers.get("retry-after"))
                 reason = "rate_limited" if response.status_code == 429 else "cloudflare_challenge"
@@ -192,16 +223,73 @@ class Transport:
     def get_html(self, url: str) -> tuple[int, str]:
         return self._fetch(url)
 
-    def get_json(self, url: str, *, anonymous: bool = True) -> tuple[int, Any]:
+    def get_json(
+        self, url: str, *, anonymous: bool = True, extra_headers: dict[str, str] | None = None
+    ) -> tuple[int, Any]:
+        return self.request_json("GET", url, anonymous=anonymous, extra_headers=extra_headers)
+
+    def request_json(
+        self,
+        method: str,
+        url: str,
+        *,
+        json_body: Any | None = None,
+        extra_headers: dict[str, str] | None = None,
+        anonymous: bool = False,
+    ) -> tuple[int, Any]:
         import json
 
-        status_code, body = self._fetch(url, anonymous=anonymous, accept="application/json")
-        if status_code == 404 or not body.strip():
+        status_code, body = self._fetch(
+            url,
+            method=method,
+            json_body=json_body,
+            extra_headers=extra_headers,
+            anonymous=anonymous,
+            accept="application/json",
+        )
+        if status_code in (204, 404) or not body.strip():
             return status_code, None
         try:
             return status_code, json.loads(body)
         except ValueError:
             raise IherbError("schema_changed", log_detail="expected JSON from iHerb endpoint") from None
+
+    def cart_headers(self) -> dict[str, str]:
+        import json
+
+        cookies = self.session.cookie_dict()
+        pref = json.dumps(
+            {
+                "lac": self.language,
+                "ctc": self.country,
+                "crc": self.currency,
+                "crs": "0",
+                "storeid": 0,
+            },
+            separators=(",", ":"),
+        )
+        headers: dict[str, str] = {
+            "Pref": pref,
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+        }
+        aid = _extract_aid(cookies.get("ihr-session-id1") or "")
+        if aid:
+            headers["CustomerId"] = aid
+        exp_uid = cookies.get("ih-exp-user-id")
+        if exp_uid:
+            headers["ih-exp-user-id"] = exp_uid
+        return headers
+
+
+def _extract_aid(cookie_val: str) -> str:
+    """Extract the ``aid`` parameter from iHerb's ``ihr-session-id1`` cookie."""
+    if not cookie_val:
+        return ""
+    for part in urllib.parse.unquote(cookie_val).split("&"):
+        if part.startswith("aid="):
+            return part[4:].strip()
+    return ""
 
 
 def _parse_retry_after(raw: str | None) -> int | None:
@@ -284,3 +372,51 @@ class Site:
         url = f"{self.base_url}/ugc/api/review?{urllib.parse.urlencode(params)}"
         _, data = self.transport.get_json(url, anonymous=True)
         return data if isinstance(data, dict) else None
+
+    def current_user(self) -> dict[str, Any] | None:
+        url = f"{CATALOG_APP_BASE}/catalog/currentUser"
+        _, data = self.transport.get_json(url, anonymous=False)
+        return data if isinstance(data, dict) else None
+
+    def get_cart(self) -> dict[str, Any]:
+        url = f"{CART_BASE}/api/Carts/v2?keepSelectState=true"
+        _, data = self.transport.get_json(url, anonymous=False, extra_headers=self.transport.cart_headers())
+        if not isinstance(data, dict):
+            raise IherbError("schema_changed", log_detail="cart response was not a JSON object")
+        return data
+
+    def add_cart_items(self, items: list[dict[str, int]]) -> None:
+        url = f"{CART_BASE}/api/Carts/v2/lineitems"
+        payload = {
+            "lineItems": [
+                {"productId": int(it["productId"]), "quantity": int(it["quantity"]), "storeId": 0} for it in items
+            ],
+            "resourceView": 0,
+            "sourceModule": "Cart",
+            "keepSelectState": True,
+        }
+        self.transport.request_json("POST", url, json_body=payload, extra_headers=self.transport.cart_headers())
+
+    def update_cart_item(self, product_id: str, quantity: int) -> None:
+        if not _PRODUCT_ID_RE.fullmatch(product_id):
+            raise IherbError("invalid_argument", f"product id {product_id!r} must be numeric")
+        url = f"{CART_BASE}/api/Carts/v2/lineitem"
+        payload = {"productId": int(product_id), "quantity": int(quantity), "sourceModule": "Cart"}
+        self.transport.request_json("PUT", url, json_body=payload, extra_headers=self.transport.cart_headers())
+
+    def remove_cart_items(self, product_ids: list[str]) -> None:
+        ids: list[int] = []
+        for pid in product_ids:
+            if not _PRODUCT_ID_RE.fullmatch(pid):
+                raise IherbError("invalid_argument", f"product id {pid!r} must be numeric")
+            ids.append(int(pid))
+        url = f"{CART_BASE}/api/Carts/v2/lineitems/products"
+        payload = {"lineItems": ids, "sourceModule": "Cart"}
+        self.transport.request_json("DELETE", url, json_body=payload, extra_headers=self.transport.cart_headers())
+
+    def recent_orders(self, *, time_range: int = 6) -> dict[str, Any]:
+        url = f"{CART_BASE}/users/dashboard/api/GetRecentOrders?orderHistoryTimeRange={int(time_range)}"
+        _, data = self.transport.get_json(url, anonymous=False, extra_headers={"x-source": "Web"})
+        if not isinstance(data, dict):
+            raise IherbError("schema_changed", log_detail="recent orders response was not a JSON object")
+        return data

@@ -61,6 +61,8 @@ def test_no_forbidden_endpoints_anywhere() -> None:
 def test_allowlisted_hosts_and_paths_pinned() -> None:
     assert "www.iherb.com" in site.HOSTS
     assert "hk.iherb.com" in site.HOSTS
+    assert "catalog.app.iherb.com" in site.HOSTS
+    assert "checkout9.iherb.com" in site.HOSTS
     assert site.ALLOWED_PATH_PREFIXES == (
         "/search",
         "/pr/",
@@ -68,6 +70,9 @@ def test_allowlisted_hosts_and_paths_pinned() -> None:
         "/Catalog/TopSellers/",
         "/ugc/api/review",
         "/ugc/api/product/",
+        "/catalog/currentUser",
+        "/api/Carts/v2",
+        "/users/dashboard/api/GetRecentOrders",
     )
     assert links.IMAGE_HOSTS == ("cloudinary.images-iherb.com", "s3.images-iherb.com")
 

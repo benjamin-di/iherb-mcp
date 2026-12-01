@@ -26,6 +26,9 @@ EXPECTED_TOOLS = {
     "iherb_category",
     "iherb_top_sellers",
     "iherb_reviews",
+    "iherb_get_cart",
+    "iherb_update_cart",
+    "iherb_recent_orders",
     "iherb_status",
     "iherb_connect",
 }
@@ -158,15 +161,19 @@ async def test_tool_surface_contract_and_budget(tmp_path: Path) -> None:
         assert names == EXPECTED_TOOLS
         for tool in tools:
             assert tool.annotations is not None
-            assert tool.annotations.read_only_hint is True
+            if tool.name == "iherb_update_cart":
+                assert tool.annotations.read_only_hint is False
+                assert tool.annotations.idempotent_hint is True
+            else:
+                assert tool.annotations.read_only_hint is True
             assert tool.annotations.destructive_hint is False
             schema = tool.input_schema or {}
             for forbidden_root in ("oneOf", "anyOf", "allOf", "not", "if"):
                 assert forbidden_root not in schema, f"{tool.name} has root {forbidden_root}"
 
-        # Tool-surface token budget check (< 24 KB serialized)
+        # Tool-surface token budget check (< 32 KB serialized)
         serialized = json.dumps([t.model_dump(mode="json") for t in tools])
-        assert len(serialized) < 24_000
+        assert len(serialized) < 32_000
 
         # MCP Apps resource + exact CDN CSP
         res_list = await client.list_resources()

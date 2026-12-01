@@ -71,6 +71,9 @@ cards. **You buy yourself, on iHerb:** this server never places, pays for, or mo
 | `iherb_category(category, sort, page, limit)` | R0 read | Browse an iHerb category slug (e.g. `vitamin-c`, `omega-3-fish-oil`). |
 | `iherb_top_sellers(limit)` | R0 read | Current iHerb top-selling products (with price, unit price, rating, review count). |
 | `iherb_reviews(id, limit 1..10, rating)` | R0 read | Public review star breakdown and recent comments (sent anonymously without session cookies; reviewer identities stripped). |
+| `iherb_get_cart()` | R0 read | Signed-in cart view: lines, subtotal, discounts, shipping, free-shipping gap, warnings, and `checkout_url`. |
+| `iherb_update_cart(changes[{id, quantity}], confirmed)` | R1 write | Exact quantities per product id (`0` removes); soft caps (`15`/line or ~$200 added) require `confirmed=true`; read back from iHerb with per-item `applied`/`adjusted`/`rejected` outcomes. Never pays or checks out. |
+| `iherb_recent_orders(limit 1..50, time_range)` | R0 read | Recent orders and item lines (never reads addresses or payment details). Re-order line by line via `iherb_update_cart`. |
 | `iherb_status(check)` | R0 read | Session state, region/currency, UTC daily budget, active pause, and last error. `check=true` runs one budgeted canary read. |
 | `iherb_connect()` | R0 read | Instructions or Connections URL for browser sign-in. Starts nothing. |
 

@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import parser
+from . import cart, orders, parser
 from .config import Settings
 from .errors import IherbError, invalid
 from .session import LocalSession, SessionError
@@ -156,6 +156,80 @@ class IherbService:
         summary = self.site.review_summary(pid)
         rev = self.site.reviews_list(pid, limit=limit, rating=rating, language=self.settings.language)
         return parser.parse_reviews_payload(product_id=pid, summary=summary, reviews=rev, limit=limit)
+
+    def _require_signed_in(self) -> None:
+        if self.session._is_disconnected is not None and self.session._is_disconnected():
+            raise IherbError("connection_disconnected")
+        if self.session.load() is None:
+            raise IherbError("not_signed_in")
+
+    def get_cart(self) -> dict[str, Any]:
+        self._require_signed_in()
+        raw = self.site.get_cart()
+        return cart.format_cart(raw, base_url=self.settings.base_url, default_currency=self.settings.currency)
+
+    def update_cart(self, changes: list[dict[str, Any]], *, confirmed: bool = False) -> dict[str, Any]:
+        self._require_signed_in()
+        if not changes or len(changes) > cart.MAX_CHANGES_PER_CALL:
+            raise invalid(f"changes must contain between 1 and {cart.MAX_CHANGES_PER_CALL} items")
+        normalized: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for raw_ch in changes:
+            pid = str(raw_ch.get("id") or "").strip()
+            qty = raw_ch.get("quantity")
+            if not pid.isdigit():
+                raise invalid(f"product id {pid!r} must be numeric")
+            if not isinstance(qty, int) or isinstance(qty, bool) or qty < 0 or qty > 99:
+                raise invalid(f"quantity for {pid} must be an integer between 0 and 99")
+            if pid in seen:
+                raise invalid(f"duplicate product id {pid!r} in changes")
+            seen.add(pid)
+            normalized.append({"id": pid, "quantity": qty})
+
+        before = cart.format_cart(
+            self.site.get_cart(), base_url=self.settings.base_url, default_currency=self.settings.currency
+        )
+        review = cart.check_caps(normalized, before, confirmed=confirmed)
+        if review is not None:
+            return review
+
+        before_by_id = {item["id"]: item["quantity"] for item in before["items"]}
+        to_add: list[dict[str, int]] = []
+        to_update: list[tuple[str, int]] = []
+        to_remove: list[str] = []
+        for ch in normalized:
+            pid, qty = ch["id"], ch["quantity"]
+            prev = before_by_id.get(pid, 0)
+            if qty == prev:
+                continue
+            if qty == 0:
+                to_remove.append(pid)
+            elif prev == 0:
+                to_add.append({"productId": int(pid), "quantity": qty})
+            else:
+                to_update.append((pid, qty))
+
+        if to_add:
+            self.site.add_cart_items(to_add)
+        for pid, qty in to_update:
+            self.site.update_cart_item(pid, qty)
+        if to_remove:
+            self.site.remove_cart_items(to_remove)
+
+        after = cart.format_cart(
+            self.site.get_cart(), base_url=self.settings.base_url, default_currency=self.settings.currency
+        )
+        outcomes = cart.reconcile(normalized, before, after)
+        return {"status": "updated", "outcomes": outcomes, "cart": after}
+
+    def recent_orders(self, *, limit: int = 20, time_range: int = 6) -> dict[str, Any]:
+        self._require_signed_in()
+        if not 1 <= limit <= 50:
+            raise invalid("limit must be between 1 and 50")
+        raw = self.site.recent_orders(time_range=time_range)
+        return orders.format_orders(
+            raw, limit=limit, base_url=self.settings.base_url, default_currency=self.settings.currency
+        )
 
     def status(self, *, check: bool = False) -> dict[str, Any]:
         session_error: str | None = None

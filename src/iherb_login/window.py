@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 
 ORIGIN = "https://www.iherb.com"
 LOGIN_URL = "https://checkout9.iherb.com/account/login/?referrerRedirect=true"
+CURRENT_USER_URL = "https://catalog.app.iherb.com/catalog/currentUser"
 DOCUMENT_HOSTS = ("iherb.com",)
 LAYOUTS: dict[str, dict[str, Any]] = {
     "desktop": {"size": (1280, 860), "user_agent": None},
@@ -147,16 +148,31 @@ async def sign_in(
 
 
 async def _prove(ctx: Any, home_url: str) -> dict[str, Any] | None:
-    """Verify sign-in on a fresh GET of iHerb's home page using the browser context's own cookies."""
+    """Verify sign-in via ``catalog.app.iherb.com/catalog/currentUser`` using the browser context's cookies."""
+    account_hint: str | None = None
     try:
-        resp = await ctx.request.get(home_url)
-        html = await resp.text()
+        resp = await ctx.request.get(CURRENT_USER_URL, headers={"Accept": "application/json"})
+        if resp.status == 200:
+            data = await resp.json()
+            if isinstance(data, dict) and data.get("id") and "@" in str(data.get("email") or ""):
+                account_hint = str(data["email"]).strip().casefold()
     except Exception:
-        return None
-    if not html_proves_signed_in(html):
-        return None
+        account_hint = None
+
+    if account_hint is None:
+        try:
+            home = await ctx.request.get(home_url)
+            html = await home.text()
+        except Exception:
+            return None
+        if not html_proves_signed_in(html):
+            return None
+
     cookies = session_cookies(await ctx.cookies())
     if not cookies:
         return None
     ua = await ctx.pages[0].evaluate("() => navigator.userAgent") if ctx.pages else ""
-    return {"user_agent": ua, "cookies": cookies}
+    out: dict[str, Any] = {"user_agent": ua, "cookies": cookies}
+    if account_hint:
+        out["account_hint"] = account_hint
+    return out
