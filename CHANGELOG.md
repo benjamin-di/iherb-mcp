@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.4] - 2026-12-01
+
+### Fixed
+
+- Sync `iherb_mcp.__version__` with `pyproject.toml` so embedded container build identity matches the release tag.
+
 ## [0.1.3] - 2026-12-01
 
 ### Fixed

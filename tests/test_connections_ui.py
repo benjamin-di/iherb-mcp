@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,9 +12,15 @@ from signin_window.oidc import BrowserAuth, OIDCConfig
 from starlette.responses import PlainTextResponse
 from starlette.testclient import TestClient
 
+import iherb_mcp
 from iherb_mcp.config import Settings
 from iherb_mcp.connections import BrowserRoutes, Connections
 from iherb_mcp.service import Accounts
+
+
+def test_package_version_matches_pyproject() -> None:
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    assert iherb_mcp.__version__ == tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
 
 
 def _make_connections(tmp_path: Path) -> tuple[Connections, BrowserAuth]:
