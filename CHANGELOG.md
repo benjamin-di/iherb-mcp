@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.7] - 2026-12-01
+
+### Fixed
+
+- Return valid `signin-window` `PageText.outcomes` state keys (`"connected"`, `"stale_change"`, `"failed"`) from
+  `Connections.on_signed_in()` so completed sign-ins display the success screen instead of falling back to `"failed"`
+  (`"We could not confirm the connection"`).
+- Configure `PageText` for iHerb (`service="iHerb"`, `title="Connect your iHerb account"`, `auto_start=True`,
+  `reconnect=True`, `return_url="/"`, and build `identity`) on the `Relay`.
+
 ## [0.1.6] - 2026-12-01
 
 ### Fixed

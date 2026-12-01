@@ -18,6 +18,7 @@ from signin_window.client import LoginClient
 from signin_window.connections import PageIdentity, badge
 from signin_window.connections import page as connection_page
 from signin_window.oidc import BrowserAuth, OIDCConfig
+from signin_window.page import NO_RETRY, PageText
 from signin_window.relay import AttemptContext, LinkLimited, Relay
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -138,6 +139,22 @@ class Connections:
             self.settings.public_url + "/connect",
             authorize=self.authorize,
             on_signed_in=self.on_signed_in,
+            text=PageText(
+                service="iHerb",
+                title="Connect your iHerb account",
+                reconnect=True,
+                auto_start=True,
+                return_url=self.prefix + "/",
+                notice="Use your password or email code — device passkeys aren't available in this remote window.",
+                intro_html="Sign in to your own iHerb account.",
+                no_retry=(*NO_RETRY, "stale_change"),
+                identity=page_identity(),
+            ).with_outcomes(
+                stale_change=(
+                    "<h1>Connection changed</h1>"
+                    "<p>Sign-in finished after a newer change. Return to Connections to check status.</p>"
+                ),
+            ),
         )
 
     def _person_id(self, identity: dict[str, Any]) -> str:
@@ -162,16 +179,19 @@ class Connections:
     def on_signed_in(self, link: Any, session_payload: dict[str, Any]) -> str:
         ctx = getattr(link, "context", None)
         owner = getattr(ctx, "owner", "")
-        target_rev = int(getattr(ctx, "target", "0") or 0)
-        svc = self.accounts.for_person(owner)
-        ctrl = ConnectionControl(self.accounts.person_dir(owner))
-        gen = svc.session.write(
-            user_agent=str(session_payload.get("user_agent") or ""),
-            cookies=list(session_payload.get("cookies") or []),
-        )
-        if not ctrl.publish(expected_revision=target_rev, generation=gen):
-            return "Sign-in finished after a newer change; return to Connections to check status."
-        return "iHerb session connected. You can close this tab and return to your assistant."
+        try:
+            target_rev = int(getattr(ctx, "target", "0") or 0)
+            svc = self.accounts.for_person(owner)
+            ctrl = ConnectionControl(self.accounts.person_dir(owner))
+            gen = svc.session.write(
+                user_agent=str(session_payload.get("user_agent") or ""),
+                cookies=list(session_payload.get("cookies") or []),
+            )
+            if not ctrl.publish(expected_revision=target_rev, generation=gen):
+                return "stale_change"
+            return "connected"
+        except (KeyError, TypeError, ValueError, OSError):
+            return "failed"
 
     def build_app(self) -> Any:
         routes: list[Any] = [

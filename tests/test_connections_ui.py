@@ -94,11 +94,31 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
     loc = r_start.headers["location"]
     assert loc.startswith("https://iherb.connect.dickgiesser.net/connect/")
 
-    # Following the real Relay link serves the sign-in viewer page (200)
+    # Following the real Relay link serves the iHerb sign-in viewer page (200)
     r_view = client.get(loc.removeprefix("https://iherb.connect.dickgiesser.net"))
     assert r_view.status_code == 200
+    assert "Connect your iHerb account" in r_view.text
+    assert "the site" not in r_view.text
 
-    # POST /connections/disconnect sets barrier and redirects to /
+    # Relay._run_hook(on_signed_in) must return a valid PageText.outcomes key ("connected", not "failed")
+    links = conn.relay.snapshot("ben").links
+    assert len(links) == 1
+    link = links[0]
+    outcome = conn.relay._run_hook(
+        conn.on_signed_in,
+        link,
+        {"user_agent": "TestAgent/1.0", "cookies": [{"name": "ih-auth", "value": "tok", "domain": ".iherb.com"}]},
+    )
+    assert outcome == "connected"
+    assert "Connected" in client.get("/").text
+
+    # Stale revision after disconnect returns "stale_change" (also a valid PageText.outcomes key)
     r_disc = client.post("/connections/disconnect", headers={"Origin": "https://iherb.connect.dickgiesser.net"})
     assert r_disc.status_code == 303
     assert r_disc.headers["location"] == "/"
+    stale_outcome = conn.relay._run_hook(
+        conn.on_signed_in,
+        link,
+        {"user_agent": "TestAgent/1.0", "cookies": [{"name": "ih-auth", "value": "tok", "domain": ".iherb.com"}]},
+    )
+    assert stale_outcome == "stale_change"
