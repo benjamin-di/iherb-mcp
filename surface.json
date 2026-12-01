@@ -175,16 +175,16 @@
   ],
   "configuration": [],
   "coverage": {
-    "cli": true,
-    "configuration": false,
-    "environment": false,
-    "instructions": true,
-    "profiles": false,
-    "prompts": false,
-    "resource_templates": false,
-    "resources": true,
-    "tools": true,
-    "web": true
+    "cli": "complete",
+    "configuration": "unsupported",
+    "environment": "unsupported",
+    "instructions": "complete",
+    "profiles": "not-applicable",
+    "prompts": "not-applicable",
+    "resource_templates": "not-applicable",
+    "resources": "complete",
+    "tools": "complete",
+    "web": "complete"
   },
   "environment": [],
   "instructions": [
