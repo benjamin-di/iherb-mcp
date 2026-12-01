@@ -54,8 +54,17 @@ SORT_PARAMS: dict[str, str] = {
 _MIN_INTERVAL_S = 1.0
 _MAX_REDIRECTS = 4
 _TIMEOUT_S = 25.0
+MAX_BODY = 8 * 1024 * 1024
 _CATEGORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 _PRODUCT_ID_RE = re.compile(r"^[0-9]{1,12}$")
+
+
+class PacingGate:
+    """Shared egress IP pacing lock and timestamp across all accounts on one server."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.last_request = 0.0
 
 
 def check_url(url: str) -> str:
@@ -87,6 +96,7 @@ class Transport:
         currency: str = "USD",
         language: str = "en-US",
         min_interval: float = _MIN_INTERVAL_S,
+        pacing_gate: PacingGate | None = None,
         http_client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -101,8 +111,8 @@ class Transport:
         self._client = http_client
         self._sleep = sleep
         self._monotonic = monotonic
-        self._gate = threading.Lock()
-        self._last_request = 0.0
+        self._pacing = pacing_gate if pacing_gate is not None else PacingGate()
+        self._gate = self._pacing.lock
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
@@ -138,8 +148,8 @@ class Transport:
             self.shared_state.take()
             self.account_state.take()
 
-            elapsed = self._monotonic() - self._last_request
-            if self._last_request and elapsed < self._min_interval:
+            elapsed = self._monotonic() - self._pacing.last_request
+            if self._pacing.last_request and elapsed < self._min_interval:
                 self._sleep(self._min_interval - elapsed)
 
             headers = self._headers(anonymous=anonymous, accept=accept)
@@ -152,7 +162,7 @@ class Transport:
                 except httpx.HTTPError as exc:
                     raise IherbError("upstream_error", log_detail=f"http error {type(exc).__name__}") from None
                 finally:
-                    self._last_request = self._monotonic()
+                    self._pacing.last_request = self._monotonic()
                 if response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if not location:
@@ -162,6 +172,8 @@ class Transport:
                 break
 
             assert response is not None
+            if len(response.content) > MAX_BODY:
+                raise IherbError("upstream_error", log_detail=f"response exceeded {MAX_BODY} bytes")
             body = response.text
             if response.status_code == 429 or is_challenge_page(body, response.status_code):
                 retry_after = _parse_retry_after(response.headers.get("retry-after"))

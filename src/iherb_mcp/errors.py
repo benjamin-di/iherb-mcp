@@ -14,6 +14,9 @@ NEXT_STEP: dict[str, str] = {
         "No iHerb browser session is saved yet. Call iherb_connect and follow its instructions to sign in "
         "through your browser."
     ),
+    "connection_disconnected": (
+        "Server access to this iHerb connection is disconnected. Call iherb_connect and open its link to reconnect."
+    ),
     "session_expired": (
         "iHerb ended the saved session. Call iherb_connect to sign in again, then retry once iherb_status shows "
         "signed_in."
@@ -37,7 +40,7 @@ NEXT_STEP: dict[str, str] = {
 }
 
 RETRYABLE = frozenset({"busy", "upstream_error", "internal_error"})
-SIGN_IN_CODES = frozenset({"not_signed_in", "session_expired"})
+SIGN_IN_CODES = frozenset({"not_signed_in", "session_expired", "connection_disconnected"})
 
 ACTION: dict[str, str] = {
     **{code: "human_account_check" for code in SIGN_IN_CODES | {"not_connected"}},

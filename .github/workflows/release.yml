@@ -42,46 +42,88 @@ jobs:
       - name: Compute version
         id: v
         run: |
+          BUILD_REF="sha-$(git rev-parse --short=12 HEAD)"
+          IMAGE_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           if [ "${{ github.event_name }}" = push ] && [ "${{ github.ref_type }}" = tag ]; then
             V="${GITHUB_REF_NAME#v}"
-            grep -qx "version = \"$V\"" pyproject.toml || { echo "tag $GITHUB_REF_NAME != pyproject version" >&2; exit 1; }
-            TAGS_SERVER="$REG/$SERVER_IMAGE:sha-$(git rev-parse --short=12 HEAD),$REG/$SERVER_IMAGE:$V,$REG/$SERVER_IMAGE:latest"
-            TAGS_LOGIN="$REG/$LOGIN_IMAGE:sha-$(git rev-parse --short=12 HEAD),$REG/$LOGIN_IMAGE:$V,$REG/$LOGIN_IMAGE:latest"
+            [ "$V" = "$IMAGE_VERSION" ] || { echo "tag $GITHUB_REF_NAME != pyproject version $IMAGE_VERSION" >&2; exit 1; }
+            PROMOTE=true
           else
-            V="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-            TAGS_SERVER="$REG/$SERVER_IMAGE:sha-$(git rev-parse --short=12 HEAD)"
-            TAGS_LOGIN="$REG/$LOGIN_IMAGE:sha-$(git rev-parse --short=12 HEAD)"
+            V="$IMAGE_VERSION"
+            PROMOTE=false
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build_ref=$BUILD_REF" >> "$GITHUB_OUTPUT"
+          echo "promote=$PROMOTE" >> "$GITHUB_OUTPUT"
           echo "build_date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
-          echo "tags_server=$TAGS_SERVER" >> "$GITHUB_OUTPUT"
-          echo "tags_login=$TAGS_LOGIN" >> "$GITHUB_OUTPUT"
-      - name: Build & push server image
+      - name: Build & push server candidate
+        id: server
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.v.outputs.tags_server }}
+          tags: ${{ env.REG }}/${{ env.SERVER_IMAGE }}:${{ steps.v.outputs.build_ref }}
           build-args: |
             VERSION=${{ steps.v.outputs.version }}
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ steps.v.outputs.build_date }}
             SOURCE_URL=${{ env.SOURCE_URL }}
-      - name: Build & push login browser image
+      - name: Smoke-test server image (read-only root, uid 1000, bearer refusal, /health)
+        env:
+          IMAGE: ${{ env.REG }}/${{ env.SERVER_IMAGE }}@${{ steps.server.outputs.digest }}
+          VERSION: ${{ steps.v.outputs.version }}
+          VCS_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$IMAGE" >/dev/null
+          docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python "$IMAGE" -c \
+            "from iherb_mcp.build_identity import BUILD; assert BUILD.version == '$VERSION' and BUILD.source_revision == '$VCS_REF'"
+          rc=0
+          timeout 60 docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /state:uid=1000 "$IMAGE" || rc=$?
+          [ "$rc" = 1 ] || { echo "expected exit 1 without MCP_BEARER_TOKEN, got $rc" >&2; exit 1; }
+          name="smoke-iherb-${GITHUB_RUN_ID}"
+          docker run -d --name "$name" --network none --read-only --tmpfs /tmp --tmpfs /state:uid=1000 \
+            -e MCP_BEARER_TOKEN=smoke-token-0123456789abcdef "$IMAGE" >/dev/null
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 30); do docker exec "$name" iherb-mcp health && break; sleep 1; done
+          docker exec "$name" iherb-mcp health || { docker logs "$name" >&2; exit 1; }
+      - name: Build & push login browser candidate
+        id: login
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.login
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.v.outputs.tags_login }}
+          tags: ${{ env.REG }}/${{ env.LOGIN_IMAGE }}:${{ steps.v.outputs.build_ref }}
           build-args: |
             VERSION=${{ steps.v.outputs.version }}
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ steps.v.outputs.build_date }}
             SOURCE_URL=${{ env.SOURCE_URL }}
+      - name: Smoke-test login browser image (policy installed, token refusal)
+        env:
+          IMAGE: ${{ env.REG }}/${{ env.LOGIN_IMAGE }}@${{ steps.login.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull -q "$IMAGE" >/dev/null
+          docker run --rm --network none --read-only --tmpfs /tmp --entrypoint python "$IMAGE" -c \
+            "from iherb_login.app import policy_installed; assert policy_installed(), 'managed Chrome policy missing'"
+          rc=0
+          timeout 30 docker run --rm --network none --read-only --tmpfs /tmp "$IMAGE" || rc=$?
+          [ "$rc" = 1 ] || { echo "expected exit 1 without IHERB_LOGIN_TOKEN, got $rc" >&2; exit 1; }
+      - name: Promote verified digests on tag release
+        if: steps.v.outputs.promote == 'true'
+        env:
+          V: ${{ steps.v.outputs.version }}
+          SERVER_DIGEST: ${{ steps.server.outputs.digest }}
+          LOGIN_DIGEST: ${{ steps.login.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create -t "$REG/$SERVER_IMAGE:$V" -t "$REG/$SERVER_IMAGE:latest" "$REG/$SERVER_IMAGE@$SERVER_DIGEST"
+          docker buildx imagetools create -t "$REG/$LOGIN_IMAGE:$V" -t "$REG/$LOGIN_IMAGE:latest" "$REG/$LOGIN_IMAGE@$LOGIN_DIGEST"
 
   github-release:
     needs: images

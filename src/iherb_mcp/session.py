@@ -11,6 +11,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -76,10 +77,18 @@ def validate_cookies(cookies: Any) -> list[dict[str, Any]]:
 
 
 class LocalSession:
-    def __init__(self, path: Path, *, person_id: str = "default", session_key: bytes | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        person_id: str = "default",
+        session_key: bytes | None = None,
+        is_disconnected: Callable[[], bool] | None = None,
+    ) -> None:
         self.path = Path(path)
         self.person_id = person_id
         self._key = session_key
+        self._is_disconnected = is_disconnected
         self._lock = threading.RLock()
         self._lock_path = self.path.with_name(f".{self.path.name}.lock")
         self._file_key: tuple[int, int, int] | None = None
@@ -115,6 +124,10 @@ class LocalSession:
 
     def load(self) -> SessionData | None:
         with self._lock:
+            if self._is_disconnected is not None and self._is_disconnected():
+                self._file_key = None
+                self._cached = None
+                return None
             fk = file_key(self.path)
             if fk is None:
                 self._file_key = None

@@ -247,3 +247,26 @@ class Connections:
         ctrl.disconnect()
         self.accounts.for_person(person).session.clear()
         return RedirectResponse(url="/connections/", status_code=303)
+
+
+class BrowserRoutes:
+    """ASGI middleware routing ``/connections/*`` and ``/connect/*`` to ``Connections`` ahead of MCP bearer auth."""
+
+    def __init__(self, app: Any, *, connections: Connections) -> None:
+        self.app = app
+        self.connections = connections
+        self.browser_app = connections.build_app()
+        prefix = connections.prefix
+        self._prefixes = (
+            f"{prefix}/connections",
+            f"{prefix}/connect",
+        )
+
+    def _matches(self, path: str) -> bool:
+        return any(path == p or path.startswith(p + "/") for p in self._prefixes)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") in ("http", "websocket") and self._matches(str(scope.get("path") or "")):
+            await self.browser_app(scope, receive, send)
+            return
+        await self.app(scope, receive, send)

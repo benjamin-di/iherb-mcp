@@ -15,8 +15,8 @@ from typing import Any
 from . import parser
 from .config import Settings
 from .errors import IherbError, invalid
-from .session import LocalSession
-from .site import SORT_PARAMS, Site, Transport
+from .session import LocalSession, SessionError
+from .site import SORT_PARAMS, PacingGate, Site, Transport
 from .state import StateStore, iso
 
 DEFAULT_PERSON = "default"
@@ -158,13 +158,21 @@ class IherbService:
         return parser.parse_reviews_payload(product_id=pid, summary=summary, reviews=rev, limit=limit)
 
     def status(self, *, check: bool = False) -> dict[str, Any]:
-        sess = self.session.load()
+        session_error: str | None = None
+        disconnected = bool(self.session._is_disconnected()) if self.session._is_disconnected is not None else False
+        try:
+            sess = self.session.load()
+        except SessionError:
+            sess = None
+            session_error = "session_expired"
         snap = self.state.snapshot()
         shared = self.shared_state.snapshot()
         out: dict[str, Any] = {
             "signed_in": sess is not None,
+            "disconnected": disconnected,
             "session_generation": sess.generation if sess else None,
             "session_saved_at": iso(sess.saved_at) if sess and sess.saved_at else None,
+            "session_error": session_error,
             "region": {
                 "country": self.settings.country,
                 "currency": self.settings.currency,
@@ -214,6 +222,7 @@ class Accounts:
         self._transport_factory = transport_factory
         self._lock = threading.RLock()
         self.shared_state = StateStore(settings.state_dir, budget=settings.total_daily_budget, name="shared.json")
+        self.pacing_gate = PacingGate()
         self._services: dict[str, IherbService] = {}
 
     def _build(self, person_id: str) -> IherbService:
@@ -225,7 +234,15 @@ class Accounts:
             budget = self.settings.account_daily_budget
         session_file = person_dir / ("session.bin" if self.settings.session_key else "session.json")
         state = StateStore(person_dir, budget=budget)
-        session = LocalSession(session_file, person_id=person_id, session_key=self.settings.session_key)
+        from .connections import ConnectionControl
+
+        control = ConnectionControl(person_dir)
+        session = LocalSession(
+            session_file,
+            person_id=person_id,
+            session_key=self.settings.session_key,
+            is_disconnected=lambda: bool(control.read().get("disconnected")),
+        )
         if self._transport_factory is not None:
             transport = self._transport_factory(
                 shared_state=self.shared_state,
@@ -241,6 +258,7 @@ class Accounts:
                 country=self.settings.country,
                 currency=self.settings.currency,
                 language=self.settings.language,
+                pacing_gate=self.pacing_gate,
             )
         site = Site(transport, base_url=self.settings.base_url)
         return IherbService(

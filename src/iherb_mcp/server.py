@@ -32,6 +32,7 @@ from .config import Settings
 from .errors import IherbError, invalid
 from .logs import ToolCallLog
 from .service import MAX_CATEGORY_ITEMS, MAX_IDS, MAX_PER_QUERY, MAX_QUERIES, MAX_SHOWN, Accounts, IherbService
+from .session import SessionError
 
 log = logging.getLogger("iherb.server")
 
@@ -185,6 +186,11 @@ def _run_tool(accounts: Accounts, tool_name: str, fn: Any) -> Any:
         if svc is not None and exc.code != "invalid_argument":
             svc.state.fail(tool_name, exc.code)
         raise ToolError(_json({"error": exc.payload()}), log_level=logging.INFO) from None
+    except SessionError:
+        err = IherbError("session_expired")
+        if svc is not None:
+            svc.state.fail(tool_name, err.code)
+        raise ToolError(_json({"error": err.payload()}), log_level=logging.INFO) from None
     except Exception:
         if svc is not None:
             svc.state.fail(tool_name, "internal_error")
@@ -464,6 +470,32 @@ def build_mcp(
     return mcp
 
 
+def build_http_middleware(accounts: Accounts, *, connections: Any | None = None) -> list[Any]:
+    from starlette.middleware import Middleware as AsgiMiddleware
+
+    from .connections import BrowserRoutes, Connections
+
+    conns = connections
+    if conns is None and accounts.settings.people_mode and accounts.settings.login_url and accounts.settings.public_url:
+        conns = Connections(accounts)
+    if conns is None:
+        return []
+    return [AsgiMiddleware(BrowserRoutes, connections=conns)]
+
+
+def build_http_app(
+    settings: Settings,
+    *,
+    accounts: Accounts | None = None,
+    auth: Any | None = None,
+    connections: Any | None = None,
+) -> Any:
+    acct = accounts if accounts is not None else build_accounts(settings)
+    mcp = build_mcp(settings, accounts=acct, auth=auth)
+    middleware = build_http_middleware(acct, connections=connections)
+    return mcp.http_app(middleware=middleware, **HTTP_OPTIONS)
+
+
 def serve_stdio(settings: Settings) -> None:
     mcp = build_mcp(settings)
     mcp.run(transport="stdio", show_banner=False)
@@ -471,12 +503,15 @@ def serve_stdio(settings: Settings) -> None:
 
 def serve_http(settings: Settings, *, host: str = "127.0.0.1", port: int = 8000) -> None:
     verifier = require_bearer()
-    mcp = build_mcp(settings, auth=verifier)
+    accounts = build_accounts(settings)
+    mcp = build_mcp(settings, accounts=accounts, auth=verifier)
+    middleware = build_http_middleware(accounts)
     mcp.run(
         transport="http",
         host=host,
         port=port,
         show_banner=False,
+        middleware=middleware,
         uvicorn_config=UVICORN,
         **HTTP_OPTIONS,
     )
