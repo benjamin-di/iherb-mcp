@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def command(argv: list[str] | None = None) -> int:
+def build_parser() -> SafeParser:
     parser = SafeParser(prog="iherb-mcp", description="MCP server for iHerb product discovery and supplement facts.")
     parser.add_argument("--version", action="version", version=f"iherb-mcp {__version__}")
     commands = parser.add_subparsers(dest="command")
@@ -54,7 +54,11 @@ def command(argv: list[str] | None = None) -> int:
 
     health = commands.add_parser("health", help="check the HTTP server's /health")
     health.add_argument("--url", default="http://127.0.0.1:8000/health")
+    return parser
 
+
+def command(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     options = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
     if options.command == "health":

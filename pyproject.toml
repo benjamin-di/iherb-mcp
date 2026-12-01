@@ -76,6 +76,8 @@ pythonpath = ["tests"]
 addopts = "-q -m 'not live'"
 markers = [
     "live: contacts live iherb.com (explicit -m live, never run in CI)",
+    "surface(name): binds a test to a declared surface.json entry",
+    "soak: non-gating soak test (wrapped as xfail under FLEET_JENKINS=true until promoted)",
 ]
 
 [tool.ruff]
