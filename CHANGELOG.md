@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.6] - 2026-12-01
+
+### Fixed
+
+- Pass required `key` (`person`) and `label="iHerb"` to `Relay.create(...)` in `POST /connections/start`, and test
+  the real `Relay.create` + `GET /connect/<id>` viewer path end-to-end without mocking `Relay.create`.
+
 ## [0.1.5] - 2026-12-01
 
 ### Fixed

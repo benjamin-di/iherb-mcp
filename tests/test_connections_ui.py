@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from signin_window.oidc import BrowserAuth, OIDCConfig
@@ -88,12 +87,16 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
     if os.name == "posix":
         assert (os.stat(tmp_path / "state" / "people").st_mode & 0o777) == 0o700
 
-    # POST /connections/start refuses cross-origin and succeeds with matching Origin
+    # POST /connections/start refuses cross-origin and creates a real Relay link with matching Origin
     assert client.post("/connections/start", headers={"Origin": "https://evil.example"}).status_code == 403
-    conn.relay.create = lambda context: SimpleNamespace(url="/connect/test-link")
     r_start = client.post("/connections/start", headers={"Origin": "https://iherb.connect.dickgiesser.net"})
     assert r_start.status_code == 303
-    assert r_start.headers["location"] == "/connect/test-link"
+    loc = r_start.headers["location"]
+    assert loc.startswith("https://iherb.connect.dickgiesser.net/connect/")
+
+    # Following the real Relay link serves the sign-in viewer page (200)
+    r_view = client.get(loc.removeprefix("https://iherb.connect.dickgiesser.net"))
+    assert r_view.status_code == 200
 
     # POST /connections/disconnect sets barrier and redirects to /
     r_disc = client.post("/connections/disconnect", headers={"Origin": "https://iherb.connect.dickgiesser.net"})

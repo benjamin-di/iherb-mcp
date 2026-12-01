@@ -107,8 +107,8 @@ def test_connections_authorize_and_on_signed_in(tmp_path: Path) -> None:
     alice_link = SimpleNamespace(context=SimpleNamespace(owner="alice", target="0"))
     bob_link = SimpleNamespace(context=SimpleNamespace(owner="bob", target="0"))
 
-    assert conns.authorize(object(), alice_link, "view") is not None
-    assert conns.authorize(object(), bob_link, "view") is None
+    assert conns.authorize(object(), alice_link, "view") is True
+    assert conns.authorize(object(), bob_link, "view") is False
 
     msg = conns.on_signed_in(
         alice_link,

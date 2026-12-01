@@ -152,14 +152,12 @@ class Connections:
             raise ConfigError("OIDC session missing person_id claim")
         return str(claim_val)
 
-    def authorize(self, connection: Any, link: Any, _action: str) -> Any:
+    def authorize(self, connection: Any, link: Any, _action: str) -> bool:
         identity = self.auth.identity(connection)
         if identity is None:
-            return None
+            return False
         owner = getattr(getattr(link, "context", None), "owner", "")
-        if not owner or owner != self._person_id(identity):
-            return None
-        return identity
+        return bool(owner and owner == self._person_id(identity))
 
     def on_signed_in(self, link: Any, session_payload: dict[str, Any]) -> str:
         ctx = getattr(link, "context", None)
@@ -242,6 +240,8 @@ class Connections:
         try:
             link = await run_in_threadpool(
                 self.relay.create,
+                person,
+                label="iHerb",
                 context=AttemptContext(owner=person, requester=person, target=rev),
             )
         except LinkLimited:
