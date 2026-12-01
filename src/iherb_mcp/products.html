@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iHerb products</title>
+<!--
+  iherb_show_products' cards (MCP Apps): the host loads this page in a sandboxed frame, answers ui/initialize,
+  then sends the tool result. Photos load from iHerb's official CDNs only (enforced by the resource CSP); the page
+  makes no network requests and opens product pages through the host (ui/open-link). All content is set as text.
+-->
+<style>
+  :root {
+    --fb-bg: #ffffff; --fb-card: #ffffff; --fb-text: #1d1d1b; --fb-muted: #6b6b66; --fb-border: #e4e3de;
+    --fb-accent: #458500; --fb-accent-bg: #f1f7ea; --fb-bad: #b42318; --fb-bad-bg: #fdecea;
+  }
+  :root[data-theme="dark"] {
+    --fb-bg: #1f1f1d; --fb-card: #262624; --fb-text: #ecebe6; --fb-muted: #a3a29c; --fb-border: #3a3a37;
+    --fb-accent: #82c938; --fb-accent-bg: #233018; --fb-bad: #f08a80; --fb-bad-bg: #3b1d1a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body {
+    font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    font-size: var(--font-text-sm-size, 14px); line-height: 1.4;
+    color: var(--color-text-primary, var(--fb-text));
+  }
+  main { padding: 4px 2px 6px; }
+  header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 2px 10px; }
+  h1 { margin: 0; font-size: var(--font-heading-sm-size, 16px); font-weight: 600; }
+  .meta { color: var(--color-text-secondary, var(--fb-muted)); font-size: 12px; }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+  .card {
+    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    background: var(--color-background-primary, var(--fb-card));
+    border: 1px solid var(--color-border-tertiary, var(--fb-border));
+    border-radius: 12px;
+  }
+  .photo { position: relative; aspect-ratio: 1 / 1; background: #fff; overflow: hidden; }
+  .photo img { width: 100%; height: 100%; object-fit: contain; padding: 8px; display: block; }
+  .none { position: absolute; inset: 0; display: grid; place-items: center; color: #9a9a94; font-size: 12px; }
+  .badge {
+    position: absolute; top: 8px; left: 8px; padding: 2px 7px; border-radius: 999px; font-size: 11px;
+    font-weight: 600; background: var(--fb-bad-bg); color: var(--fb-bad);
+  }
+  .body { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px 10px; flex: 1; }
+  .brand { color: var(--color-text-secondary, var(--fb-muted)); font-size: 11px; text-transform: uppercase;
+           letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title { color: inherit; text-decoration: none; font-weight: 500;
+           display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .title:hover { text-decoration: underline; }
+  .price { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .now { font-size: 16px; font-weight: 700; }
+  .was { color: var(--color-text-secondary, var(--fb-muted)); text-decoration: line-through; font-size: 12px; }
+  .unit, .facts { color: var(--color-text-secondary, var(--fb-muted)); font-size: 12px; }
+  .stars { color: #d98a00; }
+  .note {
+    margin-top: 5px; padding: 6px 8px; border-radius: 8px; font-size: 12.5px;
+    background: var(--fb-accent-bg); border-left: 3px solid var(--fb-accent);
+  }
+  .spacer { flex: 1; }
+  .open { margin-top: 7px; align-self: flex-start; color: var(--fb-accent); font-weight: 600; font-size: 12.5px;
+          text-decoration: none; }
+  .open:hover { text-decoration: underline; }
+  .status { margin: 10px 2px 0; color: var(--color-text-secondary, var(--fb-muted)); font-size: 12px; }
+</style>
+</head>
+<body>
+<main id="root"><p class="status">Loading products…</p></main>
+<script>
+(() => {
+  const root = document.getElementById("root");
+  let nextId = 1;
+  function send(msg) { window.parent.postMessage(msg, "*"); }
+  function openLink(url) {
+    if (!url) return;
+    send({ jsonrpc: "2.0", id: nextId++, method: "ui/open-link", params: { url } });
+  }
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+  function render(result) {
+    root.textContent = "";
+    const sc = result && result.structuredContent ? result.structuredContent : {};
+    const meta = (result && result._meta && result._meta["iherb/photos"]) || {};
+    const products = Array.isArray(sc.products) ? sc.products : [];
+    const header = el("header");
+    header.appendChild(el("h1", "", sc.title || "iHerb picks"));
+    header.appendChild(el("span", "meta", `${products.length} product${products.length === 1 ? "" : "s"}`));
+    root.appendChild(header);
+    if (!products.length) {
+      root.appendChild(el("p", "status", "No products to display."));
+      return;
+    }
+    const grid = el("div", "grid");
+    for (const p of products) {
+      const card = el("article", "card");
+      const photo = el("div", "photo");
+      const gallery = Array.isArray(meta[p.id]) ? meta[p.id] : [];
+      if (gallery.length) {
+        const img = document.createElement("img");
+        img.src = gallery[0];
+        img.alt = p.title || "";
+        img.loading = "lazy";
+        photo.appendChild(img);
+      } else {
+        photo.appendChild(el("div", "none", "No image"));
+      }
+      if (p.in_stock === false) photo.appendChild(el("span", "badge", "Out of stock"));
+      card.appendChild(photo);
+
+      const body = el("div", "body");
+      if (p.brand) body.appendChild(el("div", "brand", p.brand));
+      const titleLink = el("a", "title", p.title || p.id);
+      titleLink.href = p.url || "#";
+      titleLink.addEventListener("click", (e) => { e.preventDefault(); openLink(p.url); });
+      body.appendChild(titleLink);
+
+      const priceRow = el("div", "price");
+      if (p.price && p.price.display) priceRow.appendChild(el("span", "now", p.price.display));
+      if (p.original_price && p.original_price.display) {
+        priceRow.appendChild(el("span", "was", p.original_price.display));
+      }
+      if (priceRow.childNodes.length) body.appendChild(priceRow);
+
+      if (p.price_per_unit && p.price_per_unit.display) {
+        body.appendChild(el("div", "unit", `${p.price_per_unit.display} / ${p.price_per_unit.per}`));
+      }
+      if (p.rating != null || p.review_count != null) {
+        const facts = el("div", "facts");
+        if (p.rating != null) {
+          facts.appendChild(el("span", "stars", "★ "));
+          facts.appendChild(document.createTextNode(`${p.rating}`));
+        }
+        if (p.review_count != null) {
+          facts.appendChild(document.createTextNode(` (${p.review_count.toLocaleString()} reviews)`));
+        }
+        body.appendChild(facts);
+      }
+      if (p.note) body.appendChild(el("div", "note", p.note));
+      body.appendChild(el("div", "spacer"));
+      if (p.url) {
+        const open = el("a", "open", "View on iHerb →");
+        open.href = p.url;
+        open.addEventListener("click", (e) => { e.preventDefault(); openLink(p.url); });
+        body.appendChild(open);
+      }
+      card.appendChild(body);
+      grid.appendChild(card);
+    }
+    root.appendChild(grid);
+  }
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object") return;
+    if (msg.method === "ui/notifications/tool-result" && msg.params) {
+      render(msg.params);
+    }
+  });
+  send({
+    jsonrpc: "2.0",
+    id: nextId++,
+    method: "ui/initialize",
+    params: { appInfo: { name: "iherb-mcp", version: "0.1.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }
+  });
+})();
+</script>
+</body>
+</html>
