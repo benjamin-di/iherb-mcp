@@ -175,7 +175,7 @@ class Connections:
             return "Sign-in finished after a newer change; return to Connections to check status."
         return "iHerb session connected. You can close this tab and return to your assistant."
 
-    def build_app(self) -> Starlette:
+    def build_app(self) -> Any:
         routes: list[Any] = [
             Route("/", self._index, methods=["GET", "HEAD"]),
             Route("/connections", self._redirect_home, methods=["GET", "HEAD"]),
@@ -185,7 +185,9 @@ class Connections:
             *self.auth.routes(),
             *self.relay.routes("/connect"),
         ]
-        return Starlette(routes=routes)
+        app: Any = Starlette(routes=routes)
+        wrap = getattr(self.auth, "middleware", None)
+        return wrap(app) if callable(wrap) else app
 
     async def _redirect_home(self, _request: Request) -> Response:
         return RedirectResponse(url=self.prefix + "/", status_code=308, headers={"Cache-Control": "no-store"})

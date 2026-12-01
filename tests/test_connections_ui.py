@@ -65,6 +65,10 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
     assert r_root.status_code == 303
     assert r_root.headers["location"] == "/connections/login"
 
+    # /connections/login has BrowserAuth session middleware installed (no KeyError: 'session' / 500)
+    r_login = client.get("/connections/login")
+    assert r_login.status_code in (302, 303, 503)
+
     # /connections and /connections/ redirect to /
     assert client.get("/connections").status_code == 308
     assert client.get("/connections/").headers["location"] == "/"

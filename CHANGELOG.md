@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.5] - 2026-12-01
+
+### Fixed
+
+- Wrap `Connections.build_app()` with `BrowserAuth.middleware(...)` so `/connections/login` and `/connections/callback`
+  have `request.scope["session"]` populated.
+
 ## [0.1.4] - 2026-12-01
 
 ### Fixed
