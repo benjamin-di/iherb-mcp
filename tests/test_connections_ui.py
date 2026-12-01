@@ -72,7 +72,8 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
     r_signed_in = client.get("/")
     assert r_signed_in.status_code == 200
     assert "Connect iHerb" in r_signed_in.text
-    assert (os.stat(tmp_path / "state" / "people").st_mode & 0o777) == 0o700
+    if os.name == "posix":
+        assert (os.stat(tmp_path / "state" / "people").st_mode & 0o777) == 0o700
 
     # POST /connections/start refuses cross-origin and succeeds with matching Origin
     assert client.post("/connections/start", headers={"Origin": "https://evil.example"}).status_code == 403

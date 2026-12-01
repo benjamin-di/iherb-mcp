@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.2] - 2026-12-01
+
+### Fixed
+
+- Guard POSIX `0700` mode assertion in `tests/test_connections_ui.py` for Windows portability.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed
