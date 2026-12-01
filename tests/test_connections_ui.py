@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from signin_window.oidc import BrowserAuth, OIDCConfig
 from starlette.responses import PlainTextResponse
 from starlette.testclient import TestClient
@@ -41,6 +42,7 @@ def _make_connections(tmp_path: Path) -> tuple[Connections, BrowserAuth]:
     return conn, auth
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Hosted BrowserAuth sessions require POSIX permissions")
 def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> None:
     conn, auth = _make_connections(tmp_path)
 

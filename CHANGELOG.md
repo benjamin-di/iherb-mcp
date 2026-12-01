@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.3] - 2026-12-01
+
+### Fixed
+
+- Skip POSIX-only `BrowserAuth` session-store test on Windows (`signin_window.oidc.BrowserStore` requires POSIX permissions).
+
 ## [0.1.2] - 2026-12-01
 
 ### Fixed
