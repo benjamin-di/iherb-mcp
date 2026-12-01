@@ -515,8 +515,12 @@ def build_mcp(
         limit: Annotated[int, Field(ge=1, le=50, description="Maximum orders to return (default 20).")] = 20,
         time_range: Annotated[
             int,
-            Field(ge=1, le=100, description="iHerb orderHistoryTimeRange window (default 6 months)."),
-        ] = 6,
+            Field(
+                ge=1,
+                le=2,
+                description="iHerb orderHistoryTimeRange enum: 1 = last 30 days, 2 = last 6 months (default 2).",
+            ),
+        ] = 2,
     ) -> OrdersResult:
         """Read the signed-in user's recent iHerb orders and item lines (read-only; never reads addresses or payment).
 

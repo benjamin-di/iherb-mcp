@@ -36,7 +36,7 @@ Requires a real browser session captured by `iherb-mcp login` or the hosted `sig
 - **Remove item(s)**: `DELETE https://checkout9.iherb.com/api/Carts/v2/lineitems/products`
   - Body: `{"lineItems":[<int>],"sourceModule":"Cart"}`
 - **Recent orders (read-only JSON)**:
-  - `GET https://checkout9.iherb.com/users/dashboard/api/GetRecentOrders?orderHistoryTimeRange=<range>` (`x-source: Web`)
+  - `GET https://checkout9.iherb.com/users/dashboard/api/GetRecentOrders?orderHistoryTimeRange=<1|2>` (`x-source: Web`; `1` = last 30 days, `2` = last 6 months; other values return HTTP 400)
 
 ## Explicitly excluded (enforced by `tests/test_safety.py`)
 

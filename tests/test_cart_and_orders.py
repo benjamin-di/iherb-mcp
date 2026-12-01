@@ -88,6 +88,17 @@ def _fake_cart_server() -> tuple[Any, dict[str, Any]]:
                 state["items"].pop(str(pid_int), None)
             return httpx.Response(200, json={"ok": True})
         if request.url.path == "/users/dashboard/api/GetRecentOrders" and request.method == "GET":
+            tr = request.url.params.get("orderHistoryTimeRange")
+            if tr is not None and tr not in ("1", "2"):
+                return httpx.Response(
+                    400,
+                    json={
+                        "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                        "title": "One or more validation errors occurred.",
+                        "status": 400,
+                        "errors": {"orderHistoryTimeRange": [f"The value '{tr}' is invalid."]},
+                    },
+                )
             return httpx.Response(
                 200,
                 json={
@@ -230,3 +241,39 @@ async def test_cart_read_update_caps_reconcile_and_orders_end_to_end(tmp_path: P
 def test_orders_formatter_handles_empty() -> None:
     out = orders.format_orders({"result": None})
     assert out == {"orders": [], "total_orders": 0}
+
+
+def test_transport_raises_upstream_error_on_http_400(tmp_path: Path) -> None:
+    def bad_request(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                "title": "One or more validation errors occurred.",
+                "status": 400,
+                "errors": {"orderHistoryTimeRange": ["The value '6' is invalid."]},
+            },
+        )
+
+    settings = Settings(state_dir=tmp_path)
+    accounts = build_accounts(settings, transport_factory=_factory(bad_request))
+    accounts.default.session.write(
+        user_agent="TestUA",
+        cookies=[{"name": ".iHerbAuth.Cookies", "value": "tok", "domain": ".iherb.com"}],
+    )
+    with pytest.raises(IherbError) as exc_info:
+        accounts.default.recent_orders(limit=5, time_range=2)
+    assert exc_info.value.code == "upstream_error"
+
+
+def test_recent_orders_rejects_invalid_time_range(tmp_path: Path) -> None:
+    handler, _ = _fake_cart_server()
+    settings = Settings(state_dir=tmp_path)
+    accounts = build_accounts(settings, transport_factory=_factory(handler))
+    accounts.default.session.write(
+        user_agent="TestUA",
+        cookies=[{"name": ".iHerbAuth.Cookies", "value": "tok", "domain": ".iherb.com"}],
+    )
+    with pytest.raises(IherbError) as exc_info:
+        accounts.default.recent_orders(limit=5, time_range=6)
+    assert exc_info.value.code == "invalid_argument"

@@ -224,7 +224,7 @@ class Transport:
             if response.status_code == 403:
                 self.shared_state.pause("http_403")
                 raise IherbError("blocked", log_detail="pushback 403")
-            if response.status_code >= 500:
+            if response.status_code >= 400 and response.status_code != 404:
                 raise IherbError("upstream_error", log_detail=f"upstream {response.status_code}")
             return response.status_code, body
         finally:
@@ -512,7 +512,9 @@ class Site:
         payload = {"lineItems": ids, "sourceModule": "Cart"}
         self.transport.request_json("DELETE", url, json_body=payload, extra_headers=self.transport.cart_headers())
 
-    def recent_orders(self, *, time_range: int = 6) -> dict[str, Any]:
+    def recent_orders(self, *, time_range: int = 2) -> dict[str, Any]:
+        if time_range not in (1, 2):
+            raise IherbError("invalid_argument", "time_range must be 1 (last 30 days) or 2 (last 6 months)")
         url = f"{CART_BASE}/users/dashboard/api/GetRecentOrders?orderHistoryTimeRange={int(time_range)}"
         _, data = self.transport.get_json(url, anonymous=False, extra_headers={"x-source": "Web"})
         if not isinstance(data, dict):

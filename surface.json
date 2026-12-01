@@ -457,9 +457,9 @@
             "type": "integer"
           },
           "time_range": {
-            "default": 6,
-            "description": "iHerb orderHistoryTimeRange window (default 6 months).",
-            "maximum": 100,
+            "default": 2,
+            "description": "iHerb orderHistoryTimeRange enum: 1 = last 30 days, 2 = last 6 months (default 2).",
+            "maximum": 2,
             "minimum": 1,
             "type": "integer"
           }

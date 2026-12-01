@@ -231,10 +231,12 @@ class IherbService:
         outcomes = cart.reconcile(normalized, before, after)
         return {"status": "updated", "outcomes": outcomes, "cart": after}
 
-    def recent_orders(self, *, limit: int = 20, time_range: int = 6) -> dict[str, Any]:
+    def recent_orders(self, *, limit: int = 20, time_range: int = 2) -> dict[str, Any]:
         self._require_signed_in()
         if not 1 <= limit <= 50:
             raise invalid("limit must be between 1 and 50")
+        if time_range not in (1, 2):
+            raise invalid("time_range must be 1 (last 30 days) or 2 (last 6 months)")
         raw = self.site.recent_orders(time_range=time_range)
         return orders.format_orders(
             raw, limit=limit, base_url=self.settings.base_url, default_currency=self.settings.currency

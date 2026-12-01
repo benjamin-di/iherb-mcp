@@ -132,6 +132,17 @@ class _StatefulFakeIherb:
         if path == "/users/dashboard/api/GetRecentOrders":
             if "ih-auth=" not in headers.get("cookie", ""):
                 return httpx.Response(401, text="unauthorized")
+            tr = request.url.params.get("orderHistoryTimeRange")
+            if tr is not None and tr not in ("1", "2"):
+                return httpx.Response(
+                    400,
+                    json={
+                        "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                        "title": "One or more validation errors occurred.",
+                        "status": 400,
+                        "errors": {"orderHistoryTimeRange": [f"The value '{tr}' is invalid."]},
+                    },
+                )
             return httpx.Response(
                 200,
                 json={
@@ -375,7 +386,7 @@ def test_full_streamable_http_and_connections_e2e(tmp_path: Path) -> None:
         assert removed["structuredContent"]["cart"]["item_count"] == 0
 
         # 7. Authenticated recent orders (read-only, strips shipping address and payment method)
-        orders = _call_tool(http, "iherb_recent_orders", {"limit": 5, "time_range": 6})
+        orders = _call_tool(http, "iherb_recent_orders", {"limit": 5, "time_range": 2})
         assert orders["structuredContent"]["orders"][0]["order_number"] == "900123456"
         serialized_orders = json.dumps(orders["structuredContent"])
         assert "SECRET 123 MAIN ST" not in serialized_orders

@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.9] - 2026-12-02
+
+### Fixed
+
+- Use valid `orderHistoryTimeRange` enum values (`1` = last 30 days, `2` = last 6 months, default `2`) in
+  `iherb_recent_orders` instead of `6` (which iHerb's `GetRecentOrders` API rejected with HTTP 400).
+- Raise `IherbError("upstream_error")` in `Transport._fetch` on non-404 HTTP 4xx responses instead of silently
+  returning empty results.
+
 ## [0.1.8] - 2026-12-02
 
 ### Fixed
