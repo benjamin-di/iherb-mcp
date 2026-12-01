@@ -11,13 +11,13 @@ import httpx
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from test_parser import PRODUCT_DETAIL_HTML, SEARCH_DOM_HTML
 
 from iherb_mcp.auth import AuthConfigError, require_bearer
 from iherb_mcp.config import ConfigError, Settings
 from iherb_mcp.errors import ACTION, NEXT_STEP, IherbError
 from iherb_mcp.server import CARDS_CSP, CARDS_URI, INSTRUCTIONS, build_accounts, build_mcp
 from iherb_mcp.site import Transport
-from tests.test_parser import PRODUCT_DETAIL_HTML, SEARCH_DOM_HTML
 
 EXPECTED_TOOLS = {
     "iherb_search",

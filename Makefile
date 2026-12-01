@@ -10,8 +10,11 @@ check:
 	.venv/bin/ruff format --check src tests
 	uv export --frozen --no-dev --no-emit-project --no-header --quiet -o /tmp/iherb-requirements-runtime.lock
 	diff -u requirements-runtime.lock /tmp/iherb-requirements-runtime.lock && rm -f /tmp/iherb-requirements-runtime.lock
+	uv export --frozen --no-dev --extra login --no-emit-project --no-header --quiet -o /tmp/iherb-requirements-login.lock
+	diff -u requirements-login.lock /tmp/iherb-requirements-login.lock && rm -f /tmp/iherb-requirements-login.lock
 	.venv/bin/python -m pytest $(TEST_ARGS)
 
 lock:
 	uv lock
 	uv export --frozen --no-dev --no-emit-project --no-header --quiet -o requirements-runtime.lock
+	uv export --frozen --no-dev --extra login --no-emit-project --no-header --quiet -o requirements-login.lock

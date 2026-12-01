@@ -24,6 +24,7 @@ dependencies = [
     "beautifulsoup4>=4.12.3",
     "cryptography>=50.0.0",
     "platformdirs>=4.3",
+    "signin-window[oidc]>=0.17.1,<0.18",
     "starlette>=1.3.1,<2",
     "joserfc>=1.7.6",
     "idna>=3.15",
@@ -40,10 +41,7 @@ Homepage = "https://github.com/benjamin-di/iherb-mcp"
 Issues = "https://github.com/benjamin-di/iherb-mcp/issues"
 
 [project.optional-dependencies]
-login = [
-    "patchright==1.61.2",
-    "signin-window[oidc]>=0.17.1,<0.18",
-]
+login = ["patchright==1.61.2"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.14"]
@@ -74,6 +72,7 @@ iherb-mcp = "iherb_mcp.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "-q -m 'not live'"
 markers = [
     "live: contacts live iherb.com (explicit -m live, never run in CI)",

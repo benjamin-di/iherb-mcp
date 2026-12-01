@@ -78,6 +78,8 @@ class Settings:
     account_daily_budget: int = 400
     total_daily_budget: int = 2000
     session_key: bytes | None = field(default=None, repr=False)
+    login_url: str | None = None
+    login_token: str | None = field(default=None, repr=False)
     public_url: str | None = None
     trusted_person_header: str | None = None
 
@@ -88,6 +90,8 @@ class Settings:
             raise ConfigError("IHERB_CURRENCY must be a 3-letter ISO currency code (e.g. USD, HKD, EUR)")
         if not re.fullmatch(r"[a-z]{2}(?:-[A-Z]{2})?", self.language):
             raise ConfigError("IHERB_LANGUAGE must look like en-US, zh-HK, de-DE")
+        if self.login_url and (not self.login_token or len(self.login_token) < 32 or not self.session_key):
+            raise ConfigError("IHERB_LOGIN_URL needs IHERB_LOGIN_TOKEN (32+ characters) and IHERB_SESSION_KEY")
         if self.trusted_person_header is not None:
             if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,63}", self.trusted_person_header):
                 raise ConfigError("IHERB_TRUSTED_PERSON_HEADER must be a valid HTTP header name")
@@ -132,9 +136,21 @@ class Settings:
             account_daily_budget=_int(env, "IHERB_ACCOUNT_DAILY_BUDGET", 400, 0, 100_000),
             total_daily_budget=_int(env, "IHERB_TOTAL_DAILY_BUDGET", 2000, 0, 1_000_000),
             session_key=session_key,
+            login_url=_internal_url(env),
+            login_token=(env.get("IHERB_LOGIN_TOKEN") or "").strip() or None,
             public_url=public_url,
             trusted_person_header=header,
         )
+
+
+def _internal_url(env: Mapping[str, str], name: str = "IHERB_LOGIN_URL") -> str | None:
+    """The hosted login service runs beside this server: plain http on the private network, host and port only."""
+    raw = (env.get(name) or "").strip().rstrip("/")
+    if not raw:
+        return None
+    if not re.fullmatch(r"http://[a-z0-9][a-z0-9.-]{0,62}:[0-9]{2,5}", raw):
+        raise ConfigError(f"{name} must name a private HTTP host and port")
+    return raw
 
 
 def _int(env: Mapping[str, str], name: str, default: int, minimum: int, maximum: int) -> int:
