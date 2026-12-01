@@ -6,12 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- Initial public release of `iherb-mcp` modeled on the `hktvmall-mcp` architecture.
-- Batched product search (`iherb_search`), full product details with supplement facts, ingredients, warnings, and
-  review breakdown (`iherb_get_products`), MCP Apps product card gallery (`iherb_show_products`), category browsing
-  (`iherb_category`), top sellers (`iherb_top_sellers`), status (`iherb_status`), and connection guidance
-  (`iherb_connect`).
-- Multi-user per-person state isolation, optional AES-GCM session sealing, human-only browser sign-in
-  (`iherb-mcp login`), host/path allowlists, pacing, UTC daily request budgets, and pushback pause breaker.
-- Offline test suite covering safety boundaries, HTML/JSON-LD parsing, unit pricing, session sealing, multi-user
-  isolation, and MCP wire protocol.
+- Initial public release of `iherb-mcp` modeled on the `hktvmall-mcp` architecture:
+  - **Catalog & discovery:** batched product search (`iherb_search`), full product details with supplement facts,
+    ingredients, suggested use, warnings, and rating breakdown (`iherb_get_products`), MCP Apps product card gallery
+    (`iherb_show_products`), category browsing (`iherb_category`), top sellers (`iherb_top_sellers`), and anonymous
+    PII-stripped public reviews (`iherb_reviews`).
+  - **Authenticated shopping:** cart read (`iherb_get_cart`), exact-quantity cart edits with soft caps
+    (`requires_buyer_review`), mandatory read-back reconciliation, and clear-cart refusal (`iherb_update_cart`; never
+    places or pays for orders), plus read-only order history (`iherb_recent_orders`).
+  - **Sign-in & multi-user isolation:** `signin-window` browser login (`iherb-mcp login` + hosted `iherb-mcp-login`
+    service + OIDC `Connections` UI mounted via `BrowserRoutes`), `catalog.app.iherb.com/catalog/currentUser` sign-in
+    proof, durable `ConnectionControl` disconnect barriers, AES-256-GCM AAD-bound session sealing, and
+    `(issuer, subject)` gateway header support.
+  - **Safety & operations:** single allowlisted network module (`site.py`), shared egress `PacingGate`, 8 MiB
+    response cap, UTC daily budgets, Cloudflare/429 pushback pause breaker, embedded build identity, multi-arch GHCR
+    release workflow with read-only-root container smoke tests, and PyPI trusted publishing workflow.
