@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.10] - 2026-12-02
+
+### Changed
+
+- Adopted `mcp-account-kit==0.1.0` for shared bearer auth, atomic file I/O, build identity, structured JSONL logging, error catalog, rate-limit/budget state, encrypted session storage, and login-service runtime.
+- Rebased `Dockerfile.login` onto pinned `ghcr.io/benjamin-di/mcp-login-base` to share the locked-down Chrome, noVNC, and `browser-node` base layers.
+
 ## [0.1.9] - 2026-12-02
 
 ### Fixed
