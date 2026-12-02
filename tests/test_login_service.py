@@ -94,9 +94,9 @@ def test_run_browser_locks_window_and_requires_managed_policy(monkeypatch) -> No
 
 def test_dockerfile_login_installs_signin_window_policy() -> None:
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile.login").read_text(encoding="utf-8")
+    assert "FROM ghcr.io/benjamin-di/mcp-login-base:" in dockerfile
+    assert "@sha256:" in dockerfile
     assert "python -m signin_window.browser install-policy" in dockerfile
-    assert "CHROME_SHA256" in dockerfile
-    assert "NOVNC_SHA256" in dockerfile
     assert "USER 1000:1000" in dockerfile
 
 
