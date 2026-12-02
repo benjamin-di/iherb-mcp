@@ -622,6 +622,7 @@ dependencies = [
     { name = "httpx" },
     { name = "idna" },
     { name = "joserfc" },
+    { name = "mcp-account-kit" },
     { name = "platformdirs" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
@@ -652,6 +653,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "idna", specifier = ">=3.15" },
     { name = "joserfc", specifier = ">=1.7.6" },
+    { name = "mcp-account-kit", specifier = ">=0.1.0,<0.2" },
     { name = "patchright", marker = "extra == 'login'", specifier = "==1.61.2" },
     { name = "platformdirs", specifier = ">=4.3" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
@@ -834,6 +836,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e9051d4aba6887afab289ab1f81875fe908b606cdfd0e3/mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8", size = 4171955, upload-time = "2026-10-02T22:06:56.091Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/d7/4a2878f128df729db3ca04e71bfce26405cc2e0c9ebe19c592feeb4c61b9/mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377", size = 368664, upload-time = "2026-10-02T22:06:52.119Z" },
+]
+
+[[package]]
+name = "mcp-account-kit"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "fastmcp" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f5/e3/50a31a597471a0a5d71c4536daad7548d9599d361e025c356b8c19c5805f/mcp_account_kit-0.1.0.tar.gz", hash = "sha256:2c21933e759270430b3176439406296cb2d1cc1aa01b7fafb4d10a923f0a8e5a", size = 174978, upload-time = "2026-12-02T10:15:20.327Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/98/d875a9c212086568fce42dcde96f774b5aaf6dd6cbbcab9ff08b4985ff93/mcp_account_kit-0.1.0-py3-none-any.whl", hash = "sha256:a86fe21c6722fe8e059e2ba005153bef062b3be5d71281421c99b397a7fe3dcc", size = 26257, upload-time = "2026-12-02T10:15:18.784Z" },
 ]
 
 [[package]]

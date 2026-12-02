@@ -19,6 +19,7 @@ classifiers = [
     "Topic :: Office/Business",
 ]
 dependencies = [
+    "mcp-account-kit>=0.1.0,<0.2",
     "fastmcp==4.1.2",
     "httpx>=0.28.1",
     "beautifulsoup4>=4.12.3",

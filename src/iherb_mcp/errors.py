@@ -1,12 +1,8 @@
-"""Closed error taxonomy for iherb-mcp.
-
-Tools report ``{"error": {code, next_step, retryable, action}}`` and nothing else.
-Exception text and provider response bodies never reach a tool result.
-"""
+"""Closed error taxonomy for iherb-mcp (backed by ``mcp-account-kit``)."""
 
 from __future__ import annotations
 
-from typing import Any
+from mcp_account_kit.errors import ErrorCatalog, PublicErrorAction, ServiceError
 
 NEXT_STEP: dict[str, str] = {
     "invalid_argument": "Fix the arguments and call again.",
@@ -42,34 +38,38 @@ NEXT_STEP: dict[str, str] = {
 RETRYABLE = frozenset({"busy", "upstream_error", "internal_error"})
 SIGN_IN_CODES = frozenset({"not_signed_in", "session_expired", "connection_disconnected"})
 
-ACTION: dict[str, str] = {
+ACTION: dict[str, PublicErrorAction] = {
     **{code: "human_account_check" for code in SIGN_IN_CODES | {"not_connected"}},
     **{code: "retry_later" for code in ("blocked", "budget_exhausted", "busy", "upstream_error", "internal_error")},
     "schema_changed": "repair_local_infrastructure",
 }
 
+CATALOG = ErrorCatalog(
+    next_step=NEXT_STEP,
+    retryable=RETRYABLE,
+    action={code: ACTION.get(code, "none") for code in NEXT_STEP},
+    detail_codes=frozenset({"invalid_argument"}),
+)
 
-class IherbError(Exception):
+
+class IherbError(ServiceError):
     """A classified failure. ``log_detail`` is for logs only and must not carry secrets."""
 
-    def __init__(self, code: str, detail: str | None = None, *, log_detail: str | None = None) -> None:
-        if code not in NEXT_STEP:
-            raise ValueError(f"unknown error code {code}")
-        super().__init__(code)
-        self.code = code
-        self.detail = detail
-        self.log_detail = log_detail
-
-    def payload(self) -> dict[str, Any]:
-        next_step = NEXT_STEP[self.code]
-        if self.code == "invalid_argument" and self.detail:
-            next_step = f"{self.detail}. {next_step}"
-        return {
-            "code": self.code,
-            "next_step": next_step,
-            "retryable": self.code in RETRYABLE,
-            "action": ACTION.get(self.code, "none"),
-        }
+    def __init__(
+        self,
+        code: str,
+        detail: str | None = None,
+        *,
+        log_detail: str | None = None,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        super().__init__(
+            CATALOG,
+            code,
+            detail,
+            log_detail=log_detail,
+            retry_after_seconds=retry_after_seconds,
+        )
 
 
 def invalid(detail: str) -> IherbError:
