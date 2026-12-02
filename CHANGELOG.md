@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.11] - 2026-12-02
+
+### Fixed
+
+- Use a 44-character `MCP_BEARER_TOKEN` in the release server-image smoke test to match `mcp-account-kit`'s 32-character minimum bearer length.
+
 ## [0.1.10] - 2026-12-02
 
 ### Changed

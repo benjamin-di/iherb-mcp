@@ -85,7 +85,7 @@ jobs:
           [ "$rc" = 1 ] || { echo "expected exit 1 without MCP_BEARER_TOKEN, got $rc" >&2; exit 1; }
           name="smoke-iherb-${GITHUB_RUN_ID}"
           docker run -d --name "$name" --network none --read-only --tmpfs /tmp --tmpfs /state:uid=1000 \
-            -e MCP_BEARER_TOKEN=smoke-token-0123456789abcdef "$IMAGE" >/dev/null
+            -e MCP_BEARER_TOKEN=smoke-token-0123456789abcdef0123456789abcdef "$IMAGE" >/dev/null
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           for _ in $(seq 30); do docker exec "$name" iherb-mcp health && break; sleep 1; done
           docker exec "$name" iherb-mcp health || { docker logs "$name" >&2; exit 1; }
