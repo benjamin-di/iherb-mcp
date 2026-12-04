@@ -653,7 +653,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "idna", specifier = ">=3.15" },
     { name = "joserfc", specifier = ">=1.7.6" },
-    { name = "mcp-account-kit", specifier = ">=0.1.0,<0.2" },
+    { name = "mcp-account-kit", specifier = ">=0.2.0,<0.3" },
     { name = "patchright", marker = "extra == 'login'", specifier = "==1.61.2" },
     { name = "platformdirs", specifier = ">=4.3" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
@@ -840,15 +840,15 @@ wheels = [
 
 [[package]]
 name = "mcp-account-kit"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "fastmcp" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/e3/50a31a597471a0a5d71c4536daad7548d9599d361e025c356b8c19c5805f/mcp_account_kit-0.1.0.tar.gz", hash = "sha256:2c21933e759270430b3176439406296cb2d1cc1aa01b7fafb4d10a923f0a8e5a", size = 174978, upload-time = "2026-12-02T10:15:20.327Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/ab/5e3a7cdc6689cdec0ea943e4c7b5d058564f3de9644e97e74bd616a845b2/mcp_account_kit-0.2.0.tar.gz", hash = "sha256:3471c6831f068abfb7ccafde42759465ece1f89969993afc57ab2fb9f0034f8a", size = 183351, upload-time = "2026-12-04T05:10:59.754Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/08/98/d875a9c212086568fce42dcde96f774b5aaf6dd6cbbcab9ff08b4985ff93/mcp_account_kit-0.1.0-py3-none-any.whl", hash = "sha256:a86fe21c6722fe8e059e2ba005153bef062b3be5d71281421c99b397a7fe3dcc", size = 26257, upload-time = "2026-12-02T10:15:18.784Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/2d/5d5fa3df7781297173788c07ef37c22d30bb1c06f36f0b2eb19a8e01a57c/mcp_account_kit-0.2.0-py3-none-any.whl", hash = "sha256:9a87e29126bf43db62464e6ed3fc0a0c048413cd359cd5b10aa45adcfa5f2e03", size = 33418, upload-time = "2026-12-04T05:10:58.842Z" },
 ]
 
 [[package]]

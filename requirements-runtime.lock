@@ -361,9 +361,9 @@ mcp==2.3.0 \
     --hash=sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8 \
     --hash=sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377
     # via fastmcp-slim
-mcp-account-kit==0.1.0 \
-    --hash=sha256:2c21933e759270430b3176439406296cb2d1cc1aa01b7fafb4d10a923f0a8e5a \
-    --hash=sha256:a86fe21c6722fe8e059e2ba005153bef062b3be5d71281421c99b397a7fe3dcc
+mcp-account-kit==0.2.0 \
+    --hash=sha256:3471c6831f068abfb7ccafde42759465ece1f89969993afc57ab2fb9f0034f8a \
+    --hash=sha256:9a87e29126bf43db62464e6ed3fc0a0c048413cd359cd5b10aa45adcfa5f2e03
     # via iherb-mcp
 mcp-types==2.3.0 \
     --hash=sha256:968efdbdaedfab06adae40d378a34395f1090c5921d4be3c9cde283aaf76d91d \
