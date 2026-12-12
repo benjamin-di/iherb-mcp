@@ -55,6 +55,11 @@ def test_http_bearer_and_subject_mode_routing_and_browser_routes(tmp_path: Path)
     class FakeAuth:
         config = SimpleNamespace(issuer="https://id.example.test", public_url=settings.public_url)
 
+        def entry(self, _req: Any) -> Any:
+            from starlette.responses import RedirectResponse
+
+            return RedirectResponse("/connections/login?automatic=1", status_code=303)
+
         def identity(self, _req: Any) -> Any:
             return None
 
@@ -81,7 +86,7 @@ def test_http_bearer_and_subject_mode_routing_and_browser_routes(tmp_path: Path)
         # / bypasses MCP bearer and redirects unauthenticated browser to OIDC login; /connections/ -> /
         r_root = http.get("/", follow_redirects=False)
         assert r_root.status_code == 303
-        assert r_root.headers["location"] == "/connections/login"
+        assert r_root.headers["location"] == "/connections/login?automatic=1"
         r_conn = http.get("/connections/", follow_redirects=False)
         assert r_conn.status_code == 308
         assert r_conn.headers["location"] == "/"

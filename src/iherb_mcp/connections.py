@@ -213,7 +213,7 @@ class Connections:
     async def _index(self, request: Request) -> Response:
         identity = self.auth.identity(request)
         if identity is None:
-            return RedirectResponse(url=self.path + "login", status_code=303, headers={"Cache-Control": "no-store"})
+            return self.auth.entry(request)
         person = self._person_id(identity)
         svc = self.accounts.for_person(person)
         ctrl = ConnectionControl(self.accounts.person_dir(person)).read()

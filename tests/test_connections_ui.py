@@ -62,7 +62,7 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
     # Unauthenticated GET / redirects to /connections/login (not 404 or 500)
     r_root = client.get("/")
     assert r_root.status_code == 303
-    assert r_root.headers["location"] == "/connections/login"
+    assert r_root.headers["location"] == "/connections/login?automatic=1"
 
     # /connections/login has BrowserAuth session middleware installed (no KeyError: 'session' / 500)
     r_login = client.get("/connections/login")

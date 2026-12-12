@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.12] - 2026-12-12
+
+### Fixed
+
+- Open the application directly through ordinary single sign-on and keep it signed out after local logout until the user starts sign-in again.
+
+### Upgrade
+
+- Action required: None.
+- Rollback: compatible with 0.1.11. Restore the preceding application and its locked dependencies together.
+
 ## [0.1.11] - 2026-12-02
 
 ### Fixed
