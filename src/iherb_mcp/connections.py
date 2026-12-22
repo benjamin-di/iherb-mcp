@@ -6,6 +6,7 @@ and disconnect their saved iHerb session with a durable barrier persisted beside
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -298,7 +299,23 @@ class BrowserRoutes:
             return True
         return any(path == p or path.startswith(p + "/") for p in self._prefixes)
 
+    async def _run_lifespan(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        """Run the relay for as long as the host runs: it follows open sign-in windows without their page, and
+        closes them on shutdown, before the server hears that it may exit."""
+        async with contextlib.AsyncExitStack() as running:
+            await running.enter_async_context(self.connections.relay.lifespan())
+
+            async def forward(message: dict[str, Any]) -> None:
+                if message["type"].startswith("lifespan.shutdown."):
+                    await running.aclose()
+                await send(message)
+
+            await self.app(scope, receive, forward)
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") == "lifespan":
+            await self._run_lifespan(scope, receive, send)
+            return
         if scope.get("type") in ("http", "websocket") and self._matches(str(scope.get("path") or "")):
             await self.browser_app(scope, receive, send)
             return

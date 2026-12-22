@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import tomllib
 from pathlib import Path
@@ -122,3 +124,51 @@ def test_connections_root_and_redirects_via_browser_routes(tmp_path: Path) -> No
         {"user_agent": "TestAgent/1.0", "cookies": [{"name": "ih-auth", "value": "tok", "domain": ".iherb.com"}]},
     )
     assert stale_outcome == "stale_change"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Hosted BrowserAuth sessions require POSIX permissions")
+def test_a_finished_sign_in_is_saved_after_the_page_closes_and_shutdown_waits_for_the_relay(tmp_path: Path) -> None:
+    """The host's lifespan runs the relay's: without it, only the open page would notice that a sign-in finished."""
+    conns, _ = _make_connections(tmp_path)
+    events: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def relay_lifespan():
+        events.append("relay up")
+        try:
+            yield
+        finally:
+            await asyncio.sleep(0.05)
+            events.append("relay down")
+
+    conns.relay.lifespan = relay_lifespan
+
+    async def inner(scope, receive, send):
+        assert scope["type"] == "lifespan"
+        await receive()
+        events.append("app up")
+        await send({"type": "lifespan.startup.complete"})
+        await receive()
+        events.append("app down")
+        await send({"type": "lifespan.shutdown.complete"})
+
+    async def run() -> None:
+        incoming = iter(["lifespan.startup", "lifespan.shutdown"])
+
+        async def receive():
+            return {"type": next(incoming)}
+
+        async def send(message):
+            events.append(message["type"])
+
+        await BrowserRoutes(inner, connections=conns)({"type": "lifespan"}, receive, send)
+
+    asyncio.run(run())
+    assert events == [
+        "relay up",
+        "app up",
+        "lifespan.startup.complete",
+        "app down",
+        "relay down",  # before the server is told it may exit
+        "lifespan.shutdown.complete",
+    ]
