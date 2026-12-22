@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.14] - 2026-12-22
+
+### Fixed
+
+- The login service cancels a sign-in window that nobody has followed for two minutes, so a crash no longer blocks the next sign-in until the time limit. It comes with mcp-account-kit 0.4.
+
+### Upgrade
+
+- Action required: None.
+- Rollback: compatible with the previous version.
+
 ## [0.1.13] - 2026-12-22
 
 ### Fixed

@@ -6,12 +6,12 @@
     "url": "https://github.com/benjamin-di/iherb-mcp",
     "source": "github"
   },
-  "version": "0.1.13",
+  "version": "0.1.14",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "iherb-mcp",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "transport": {
         "type": "stdio"
       }
