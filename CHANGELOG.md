@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.13] - 2026-12-22
+
+### Fixed
+
+- Keep a finished iHerb sign-in when the page was closed: the server now runs the sign-in relay for its whole life and closes open sign-in windows on shutdown. Before, only an open page noticed that the sign-in had finished.
+- Move to signin-window 1.0: a sign-in is no longer lost when a reply is lost, or blocked when the server restarts during it.
+
+### Upgrade
+
+- Action required: None.
+- Rollback: compatible with the previous version.
+
 ## [0.1.12] - 2026-12-12
 
 ### Fixed
