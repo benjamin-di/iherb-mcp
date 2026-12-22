@@ -172,3 +172,25 @@ def test_a_finished_sign_in_is_saved_after_the_page_closes_and_shutdown_waits_fo
         "relay down",  # before the server is told it may exit
         "lifespan.shutdown.complete",
     ]
+
+
+def test_the_login_service_frees_a_window_nobody_follows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The service runs from mcp-account-kit; a version without this left an abandoned window in its slot."""
+    import signin_window.service
+
+    from iherb_login import app
+
+    seen: dict[str, object] = {}
+
+    class Stop(Exception):
+        pass
+
+    def windows(*_args: object, **options: object) -> None:
+        seen.update(options)
+        raise Stop
+
+    monkeypatch.setattr(signin_window.service, "Windows", windows)
+    monkeypatch.setenv("IHERB_LOGIN_TOKEN", "t" * 40)
+    with pytest.raises(Stop):
+        app.main()
+    assert seen["abandon_after"] == 120
