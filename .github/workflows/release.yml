@@ -80,6 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           docker pull --platform "linux/$ARCH" -q "$IMAGE" >/dev/null
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = "$ARCH"
           docker run --rm --platform "linux/$ARCH" --network none --read-only --tmpfs /tmp --entrypoint python "$IMAGE" -c \
             "from iherb_mcp.build_identity import BUILD; assert BUILD.version == '$VERSION' and BUILD.source_revision == '$VCS_REF'"
           rc=0
@@ -97,6 +98,7 @@ jobs:
         with:
           name: digest-server-${{ matrix.arch }}
           path: digests/*
+          if-no-files-found: error
 
   login:
     runs-on: ubuntu-24.04
@@ -144,8 +146,7 @@ jobs:
           context: .
           file: Dockerfile.login
           platforms: linux/amd64
-          push: true
-          tags: ${{ env.REG }}/${{ env.LOGIN_IMAGE }}:${{ steps.v.outputs.build_ref }}
+          outputs: type=image,name=${{ env.REG }}/${{ env.LOGIN_IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=iherb-mcp-login-amd64
           cache-to: type=gha,mode=max,scope=iherb-mcp-login-amd64
           build-args: |
@@ -195,13 +196,19 @@ jobs:
           set -euo pipefail
           AMD64_DIGEST="$(cat digests/server.amd64)"
           ARM64_DIGEST="$(cat digests/server.arm64)"
-          docker buildx imagetools create -t "$REG/$SERVER_IMAGE:$BUILD_REF" \
-            "$REG/$SERVER_IMAGE@$AMD64_DIGEST" "$REG/$SERVER_IMAGE@$ARM64_DIGEST"
-          SERVER_DIGEST="$(docker buildx imagetools inspect "$REG/$SERVER_IMAGE:$BUILD_REF" --format '{{json .Manifest}}' | jq -er '.digest')"
+          for digest in "$AMD64_DIGEST" "$ARM64_DIGEST" "$LOGIN_DIGEST"; do
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          done
+          server_tags=(-t "$REG/$SERVER_IMAGE:$BUILD_REF")
+          login_tags=(-t "$REG/$LOGIN_IMAGE:$BUILD_REF")
           if [ "$PROMOTE" = true ]; then
-            docker buildx imagetools create -t "$REG/$SERVER_IMAGE:$V" -t "$REG/$SERVER_IMAGE:latest" "$REG/$SERVER_IMAGE@$SERVER_DIGEST"
-            docker buildx imagetools create -t "$REG/$LOGIN_IMAGE:$V" -t "$REG/$LOGIN_IMAGE:latest" "$REG/$LOGIN_IMAGE@$LOGIN_DIGEST"
+            server_tags+=(-t "$REG/$SERVER_IMAGE:$V" -t "$REG/$SERVER_IMAGE:latest")
+            login_tags+=(-t "$REG/$LOGIN_IMAGE:$V" -t "$REG/$LOGIN_IMAGE:latest")
           fi
+          # Tag directly from the tested digests. Never resolve a mutable sha tag as input.
+          docker buildx imagetools create "${server_tags[@]}" \
+            "$REG/$SERVER_IMAGE@$AMD64_DIGEST" "$REG/$SERVER_IMAGE@$ARM64_DIGEST"
+          docker buildx imagetools create --prefer-index=false "${login_tags[@]}" "$REG/$LOGIN_IMAGE@$LOGIN_DIGEST"
 
   github-release:
     needs: promote
