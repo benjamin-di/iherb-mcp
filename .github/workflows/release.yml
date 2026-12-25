@@ -98,6 +98,7 @@ jobs:
         with:
           name: digest-server-${{ matrix.arch }}
           path: digests/*
+          overwrite: ${{ github.run_attempt > 1 }}
           if-no-files-found: error
 
   login:
